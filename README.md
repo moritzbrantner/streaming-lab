@@ -12,7 +12,7 @@ The lab follows the same learning-by-experiment approach as Collision Lab: expla
 - **Adaptive media bitrate** — see how a segmented media player can select quality from measured throughput.
 - **Watermarks and queue pressure** — compare pause/resume hysteresis with dropping newest or oldest queued work before the queue reaches capacity.
 - **Progressive 3D objects** — compare a small renderable proxy followed by dependent refinements with larger independent LOD checkpoints that recover more cleanly from missing packets.
-- **View-prioritized mesh regions** — fetch independently addressable region packages, verify their hashes and source provenance, and compare source-order delivery with view-facing and nearby scheduling using the real package sizes.
+- **View-prioritized mesh regions** — fetch independently addressable binary region packages (float32 XOR + varint, sharing the refinement codec kernel), verify their hashes and source provenance, measure browser-local decode cost, and compare source-order delivery with view-facing and nearby scheduling using the real package sizes.
 - **Spatial world streaming** — move a WorldGen-shaped chunk window through a deterministic route and compare restart, retained, movement-aware, and view-aware scheduling.
 - **Progressive chunk LOD** — compare direct target generation with dependent coarse-to-fine refinements and independent LOD checkpoints under stationary and moving workloads.
 - **Spatial worker lanes** — compare one, two, and four deterministic chunk-generation lanes to expose head-of-line delay, queue pressure, stale work, and utilization.

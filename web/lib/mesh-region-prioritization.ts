@@ -1,4 +1,12 @@
 import type {MeshGeometry} from "./object-asset"
+import {
+  encodeUnsignedVarints,
+  float32XorDeltas,
+  indicesFromZigzagDeltas,
+  positionsFromFloat32XorDeltas,
+  readUnsignedVarints,
+  zigzagIndexDeltas,
+} from "./mesh-varint-codec"
 
 export type Vector3 = [number, number, number]
 
@@ -21,7 +29,10 @@ export type MeshRegionPartition = {
   vertexCount: number
   monolithicGeometryBytes: number
   regionGeometryBytes: number
+  /** Whole mesh as one package in the same codec as the regions (like-for-like split baseline). */
   monolithicPackageBytes: number
+  /** Committed monolithic source checkpoint (glTF) bytes, for reference against the shipped format. */
+  monolithicSourceBytes: number
   regionPackageBytes: number
 }
 
@@ -55,7 +66,6 @@ export type MeshRegionStreamingResult = {
 }
 
 export type MeshRegionPackage = {
-  schemaVersion: 1
   region: MeshRegionId
   sourceGeometrySha256: string
   firstTriangle: number
@@ -81,7 +91,7 @@ export type MeshRegionManifestEntry = {
 }
 
 export type MeshRegionManifest = {
-  schemaVersion: 1
+  schemaVersion: 2
   asset: string
   sourceCheckpoint: string
   sourceByteLength: number
@@ -90,6 +100,7 @@ export type MeshRegionManifest = {
   sourceVertices: number
   sourceTriangles: number
   sourceGeometryBytes: number
+  sourceEncodedPackageBytes: number
   regions: MeshRegionManifestEntry[]
 }
 
@@ -108,8 +119,13 @@ const axisIds = [
   ["back", "front"],
 ] as const
 
-const regionIds = new Set<MeshRegionId>(["right", "left", "top", "bottom", "front", "back"])
+const regionCodes: readonly MeshRegionId[] = ["right", "left", "top", "bottom", "front", "back"]
+const regionIds = new Set<MeshRegionId>(regionCodes)
 const sha256Pattern = /^[a-f0-9]{64}$/
+
+/** Leading byte of every binary region package; bump on any layout change. */
+export const meshRegionPackageFormat = 2
+const packageHeaderBytes = 2 + 32
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -277,6 +293,7 @@ export function partitionMeshRegions(geometry: MeshGeometry): MeshRegionPartitio
     monolithicGeometryBytes,
     regionGeometryBytes,
     monolithicPackageBytes: monolithicGeometryBytes,
+    monolithicSourceBytes: monolithicGeometryBytes,
     regionPackageBytes: regionGeometryBytes,
   }
 }
@@ -317,7 +334,6 @@ export function materializeMeshRegionPackages(
     }
 
     return {
-      schemaVersion: 1,
       region: region.id,
       sourceGeometrySha256,
       firstTriangle: region.firstTriangle,
@@ -329,8 +345,86 @@ export function materializeMeshRegionPackages(
   })
 }
 
-export function serializeMeshRegionPackage(regionPackage: MeshRegionPackage) {
-  return `${JSON.stringify(regionPackage)}\n`
+function strictlyIncreasingGaps(values: readonly number[]) {
+  let previous = -1
+  return values.map((value) => {
+    const gap = value - previous - 1
+    previous = value
+    return gap
+  })
+}
+
+function strictlyIncreasingFromGaps(gaps: readonly number[]) {
+  let previous = -1
+  return gaps.map((gap) => {
+    previous += gap + 1
+    return previous
+  })
+}
+
+function hexToBytes(hex: string) {
+  return Uint8Array.from({length: hex.length / 2}, (_, index) => Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16))
+}
+
+function bytesToHex(bytes: Uint8Array) {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("")
+}
+
+/**
+ * Binary region package, format 2:
+ *   u8 format, u8 region code, 32 B source geometry SHA-256,
+ *   then canonical uint32 varints: triangle count, vertex count,
+ *   source triangle index gaps, source vertex index gaps (strictly increasing, first gap from -1),
+ *   float32 per-axis XOR position deltas, zigzag local index deltas.
+ * Position and index streams reuse the refinement codec kernel, so float32 geometry is exact.
+ */
+export function encodeMeshRegionPackage(regionPackage: MeshRegionPackage) {
+  if (!sha256Pattern.test(regionPackage.sourceGeometrySha256)) {
+    throw new Error("invalid source geometry SHA-256")
+  }
+  const triangleCount = regionPackage.sourceTriangleIndexes.length
+  const vertexCount = regionPackage.sourceVertexIndexes.length
+  if (
+    regionPackage.positions.length !== vertexCount ||
+    regionPackage.indices.length !== triangleCount * 3 ||
+    regionPackage.sourceTriangleIndexes[0] !== regionPackage.firstTriangle
+  ) {
+    throw new Error("mesh region package shape does not match its provenance")
+  }
+  const body = encodePackageBody(regionPackage)
+  const bytes = new Uint8Array(packageHeaderBytes + body.length)
+  bytes[0] = meshRegionPackageFormat
+  bytes[1] = regionCodes.indexOf(regionPackage.region)
+  bytes.set(hexToBytes(regionPackage.sourceGeometrySha256), 2)
+  bytes.set(body, packageHeaderBytes)
+  return bytes
+}
+
+function encodePackageBody(
+  body: Pick<MeshRegionPackage, "sourceTriangleIndexes" | "sourceVertexIndexes" | "positions" | "indices">,
+) {
+  return encodeUnsignedVarints([
+    body.sourceTriangleIndexes.length,
+    body.sourceVertexIndexes.length,
+    ...strictlyIncreasingGaps(body.sourceTriangleIndexes),
+    ...strictlyIncreasingGaps(body.sourceVertexIndexes),
+    ...float32XorDeltas(body.positions),
+    ...zigzagIndexDeltas(body.indices),
+  ])
+}
+
+/**
+ * Size of the whole source mesh as one package in the same codec (identity provenance). This is the
+ * like-for-like baseline that isolates the cost of splitting into independent regions.
+ */
+export function monolithicEncodedPackageBytes(geometry: MeshGeometry) {
+  const triangleCount = geometry.indices.length / 3
+  return packageHeaderBytes + encodePackageBody({
+    sourceTriangleIndexes: Array.from({length: triangleCount}, (_, index) => index),
+    sourceVertexIndexes: geometry.positions.map((_, index) => index),
+    positions: geometry.positions,
+    indices: geometry.indices,
+  }).length
 }
 
 export function serializeMeshRegionProvenance(regionPackage: MeshRegionPackage) {
@@ -340,68 +434,51 @@ export function serializeMeshRegionProvenance(regionPackage: MeshRegionPackage) 
   })
 }
 
-export function parseMeshRegionPackage(text: string): MeshRegionPackage {
-  const value: unknown = JSON.parse(text)
-  if (
-    !isRecord(value) ||
-    value.schemaVersion !== 1 ||
-    !isRegionId(value.region) ||
-    typeof value.sourceGeometrySha256 !== "string" ||
-    !sha256Pattern.test(value.sourceGeometrySha256) ||
-    !isNonNegativeInteger(value.firstTriangle) ||
-    !Array.isArray(value.sourceTriangleIndexes) ||
-    !Array.isArray(value.sourceVertexIndexes) ||
-    !Array.isArray(value.positions) ||
-    !Array.isArray(value.indices)
-  ) {
+export function parseMeshRegionPackage(bytes: Uint8Array): MeshRegionPackage {
+  if (bytes.length < packageHeaderBytes || bytes[0] !== meshRegionPackageFormat) {
     throw new Error("invalid mesh region package")
   }
-
-  const sourceTriangleIndexes = value.sourceTriangleIndexes
-  if (
-    sourceTriangleIndexes.length === 0 ||
-    !sourceTriangleIndexes.every(isNonNegativeInteger) ||
-    sourceTriangleIndexes.some((triangle, index) => index > 0 && triangle <= sourceTriangleIndexes[index - 1])
-  ) {
-    throw new Error("mesh region source triangle indexes must be strictly increasing")
+  const region = regionCodes[bytes[1]]
+  if (region === undefined) {
+    throw new Error("invalid mesh region package")
   }
-  if (sourceTriangleIndexes[0] !== value.firstTriangle) {
-    throw new Error("mesh region first triangle does not match its source triangle indexes")
-  }
+  const sourceGeometrySha256 = bytesToHex(bytes.subarray(2, packageHeaderBytes))
 
-  const sourceVertexIndexes = value.sourceVertexIndexes
-  if (
-    sourceVertexIndexes.length === 0 ||
-    !sourceVertexIndexes.every(isNonNegativeInteger) ||
-    sourceVertexIndexes.some((vertex, index) => index > 0 && vertex <= sourceVertexIndexes[index - 1])
-  ) {
-    throw new Error("mesh region source vertex indexes must be strictly increasing")
+  const counts = readUnsignedVarints(bytes, packageHeaderBytes, 2, "mesh region count")
+  const [triangleCount, vertexCount] = counts.values
+  if (triangleCount === 0 || vertexCount === 0) {
+    throw new Error("mesh region package must contain triangles and vertices")
+  }
+  // Each varint occupies at least one byte, so reject impossible counts before allocating.
+  const minimumRemaining = triangleCount * 4 + vertexCount * 4
+  if (bytes.length - counts.offset < minimumRemaining) {
+    throw new Error("mesh region varint payload ended early")
   }
 
-  const rawPositions = value.positions
-  if (rawPositions.length !== sourceVertexIndexes.length || !rawPositions.every(isVector3)) {
-    throw new Error("mesh region positions do not match source vertex provenance")
+  const triangleGaps = readUnsignedVarints(bytes, counts.offset, triangleCount, "mesh region triangle provenance")
+  const vertexGaps = readUnsignedVarints(bytes, triangleGaps.offset, vertexCount, "mesh region vertex provenance")
+  const positionDeltas = readUnsignedVarints(bytes, vertexGaps.offset, vertexCount * 3, "mesh region position")
+  const indexDeltas = readUnsignedVarints(bytes, positionDeltas.offset, triangleCount * 3, "mesh region index")
+  if (indexDeltas.offset !== bytes.length) {
+    throw new Error("mesh region package has trailing bytes")
   }
-  const positions = rawPositions.map((position) => [...position] as Vector3)
 
-  const rawIndices = value.indices
-  if (
-    rawIndices.length !== sourceTriangleIndexes.length * 3 ||
-    !rawIndices.every(isNonNegativeInteger) ||
-    rawIndices.some((index) => index >= positions.length)
-  ) {
-    throw new Error("mesh region indices do not match its source triangle provenance")
+  const sourceTriangleIndexes = strictlyIncreasingFromGaps(triangleGaps.values)
+  const sourceVertexIndexes = strictlyIncreasingFromGaps(vertexGaps.values)
+  const positions = positionsFromFloat32XorDeltas(positionDeltas.values, vertexCount)
+  if (!positions.every((position) => position.every(Number.isFinite))) {
+    throw new Error("mesh positions must contain finite coordinates")
   }
+  const indices = indicesFromZigzagDeltas(indexDeltas.values, vertexCount - 1, "mesh region")
 
   return {
-    schemaVersion: 1,
-    region: value.region,
-    sourceGeometrySha256: value.sourceGeometrySha256,
-    firstTriangle: value.firstTriangle,
-    sourceTriangleIndexes: [...sourceTriangleIndexes],
-    sourceVertexIndexes: [...sourceVertexIndexes],
+    region,
+    sourceGeometrySha256,
+    firstTriangle: sourceTriangleIndexes[0],
+    sourceTriangleIndexes,
+    sourceVertexIndexes,
     positions,
-    indices: [...rawIndices],
+    indices,
   }
 }
 
@@ -420,7 +497,7 @@ export function parseMeshRegionManifest(text: string): MeshRegionManifest {
   const value: unknown = JSON.parse(text)
   if (
     !isRecord(value) ||
-    value.schemaVersion !== 1 ||
+    value.schemaVersion !== 2 ||
     typeof value.asset !== "string" ||
     value.asset.length === 0 ||
     typeof value.sourceCheckpoint !== "string" ||
@@ -433,6 +510,7 @@ export function parseMeshRegionManifest(text: string): MeshRegionManifest {
     !isPositiveInteger(value.sourceVertices) ||
     !isPositiveInteger(value.sourceTriangles) ||
     !isPositiveInteger(value.sourceGeometryBytes) ||
+    !isPositiveInteger(value.sourceEncodedPackageBytes) ||
     !Array.isArray(value.regions) ||
     value.regions.length === 0
   ) {
@@ -446,7 +524,7 @@ export function parseMeshRegionManifest(text: string): MeshRegionManifest {
       !isRecord(entry) ||
       !isRegionId(entry.id) ||
       typeof entry.file !== "string" ||
-      entry.file !== `region-${entry.id}.json` ||
+      entry.file !== `region-${entry.id}.bin` ||
       !isPositiveInteger(entry.byteLength) ||
       typeof entry.sha256 !== "string" ||
       !sha256Pattern.test(entry.sha256) ||
@@ -498,7 +576,7 @@ export function parseMeshRegionManifest(text: string): MeshRegionManifest {
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     asset: value.asset,
     sourceCheckpoint: value.sourceCheckpoint,
     sourceByteLength: value.sourceByteLength,
@@ -507,6 +585,7 @@ export function parseMeshRegionManifest(text: string): MeshRegionManifest {
     sourceVertices: value.sourceVertices,
     sourceTriangles: value.sourceTriangles,
     sourceGeometryBytes: value.sourceGeometryBytes,
+    sourceEncodedPackageBytes: value.sourceEncodedPackageBytes,
     regions,
   }
 }
@@ -528,7 +607,8 @@ export function partitionMeshRegionManifest(manifest: MeshRegionManifest): MeshR
     vertexCount: manifest.sourceVertices,
     monolithicGeometryBytes: manifest.sourceGeometryBytes,
     regionGeometryBytes: regions.reduce((total, region) => total + region.geometryBytes, 0),
-    monolithicPackageBytes: manifest.sourceByteLength,
+    monolithicPackageBytes: manifest.sourceEncodedPackageBytes,
+    monolithicSourceBytes: manifest.sourceByteLength,
     regionPackageBytes: regions.reduce((total, region) => total + region.packageBytes, 0),
   }
 }

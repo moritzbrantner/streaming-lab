@@ -5,17 +5,19 @@ import {canonicalMeshBytes, parseRefinementManifest} from "../lib/mesh-refinemen
 import {
   decodeMeshRegionPackage,
   materializeMeshRegionPackages,
+  monolithicEncodedPackageBytes,
   partitionMeshRegions,
   serializeMeshRegionManifest,
-  serializeMeshRegionPackage,
+  encodeMeshRegionPackage,
+  parseMeshRegionPackage,
   serializeMeshRegionProvenance,
   type MeshRegionManifest,
 } from "../lib/mesh-region-prioritization"
 
 const refinementDirectory = new URL("../public/assets/object-refinement/", import.meta.url)
 
-function sha256Text(text: string) {
-  return createHash("sha256").update(text).digest("hex")
+function sha256Bytes(bytes: string | Uint8Array) {
+  return createHash("sha256").update(bytes).digest("hex")
 }
 
 function sha256Geometry(geometry: ReturnType<typeof decodeEmbeddedGltf>) {
@@ -35,7 +37,7 @@ export async function buildMeshRegionAssetSet() {
   if (Buffer.byteLength(sourceText) !== sourceEntry.byteLength) {
     throw new Error("source checkpoint byte length does not match refinement manifest")
   }
-  if (sha256Text(sourceText) !== sourceEntry.sha256) {
+  if (sha256Bytes(sourceText) !== sourceEntry.sha256) {
     throw new Error("source checkpoint SHA-256 does not match refinement manifest")
   }
 
@@ -59,19 +61,19 @@ export async function buildMeshRegionAssetSet() {
     if (summary === undefined || summary.id !== regionPackage.region) {
       throw new Error("region package order differs from deterministic partition order")
     }
-    const text = serializeMeshRegionPackage(regionPackage)
-    const geometry = decodeMeshRegionPackage(regionPackage)
+    const bytes = encodeMeshRegionPackage(regionPackage)
+    const geometry = decodeMeshRegionPackage(parseMeshRegionPackage(bytes))
     const geometrySha256 = sha256Geometry(geometry)
-    const file = `region-${regionPackage.region}.json`
+    const file = `region-${regionPackage.region}.bin`
 
     return {
       file,
-      text,
+      bytes,
       entry: {
         id: regionPackage.region,
         file,
-        byteLength: Buffer.byteLength(text),
-        sha256: sha256Text(text),
+        byteLength: bytes.byteLength,
+        sha256: sha256Bytes(bytes),
         geometrySha256,
         firstTriangle: summary.firstTriangle,
         triangleCount: summary.triangleCount,
@@ -79,13 +81,13 @@ export async function buildMeshRegionAssetSet() {
         geometryBytes: summary.geometryBytes,
         center: summary.center,
         normal: summary.normal,
-        provenanceSha256: sha256Text(serializeMeshRegionProvenance(regionPackage)),
+        provenanceSha256: sha256Bytes(serializeMeshRegionProvenance(regionPackage)),
       },
     }
   })
 
   const manifest: MeshRegionManifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     asset: refinementManifest.asset,
     sourceCheckpoint: sourceEntry.file,
     sourceByteLength: sourceEntry.byteLength,
@@ -94,6 +96,7 @@ export async function buildMeshRegionAssetSet() {
     sourceVertices: sourceGeometry.positions.length,
     sourceTriangles: sourceGeometry.indices.length / 3,
     sourceGeometryBytes: partition.monolithicGeometryBytes,
+    sourceEncodedPackageBytes: monolithicEncodedPackageBytes(sourceGeometry),
     regions: files.map(({entry}) => entry),
   }
 

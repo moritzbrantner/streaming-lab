@@ -27,6 +27,8 @@ type CameraPreset = {
 type PackageState = {
   status: PackageStatus
   message: string
+  /** Browser-local wall-clock time to parse the binary package and expand its geometry; display only. */
+  decodeMs?: number
 }
 
 const cameraPresets: Record<CameraPresetId, CameraPreset> = {
@@ -117,6 +119,18 @@ function formatTime(value: number | null) {
 
 function formatBytes(value: number) {
   return `${value.toLocaleString()} B`
+}
+
+function formatPercentDelta(value: number, baseline: number) {
+  if (baseline === 0) {
+    return "n/a"
+  }
+  const percent = (value - baseline) / baseline * 100
+  return `${percent >= 0 ? "+" : ""}${percent.toFixed(1)}%`
+}
+
+function formatDecode(value: number | undefined) {
+  return value === undefined ? "—" : `${value.toFixed(3)} ms`
 }
 
 function resultRows(sourceOrder: MeshRegionStreamingResult, viewPriority: MeshRegionStreamingResult) {
@@ -255,8 +269,10 @@ export function MeshRegionPrioritizationExperiment() {
             throw new Error("package SHA-256 mismatch")
           }
 
-          const text = new TextDecoder().decode(bytes)
-          const regionPackage = parseMeshRegionPackage(text)
+          const decodeStart = performance.now()
+          const regionPackage = parseMeshRegionPackage(new Uint8Array(bytes))
+          const geometry = decodeMeshRegionPackage(regionPackage)
+          const decodeMs = performance.now() - decodeStart
           if (
             regionPackage.region !== entry.id ||
             regionPackage.sourceGeometrySha256 !== manifest.sourceGeometrySha256 ||
@@ -271,7 +287,6 @@ export function MeshRegionPrioritizationExperiment() {
             throw new Error("package source provenance fingerprint mismatch")
           }
 
-          const geometry = decodeMeshRegionPackage(regionPackage)
           if (await sha256Hex(canonicalMeshBytes(geometry)) !== entry.geometrySha256) {
             throw new Error("region geometry fingerprint mismatch")
           }
@@ -279,6 +294,7 @@ export function MeshRegionPrioritizationExperiment() {
           updatePackage(id, {
             status: "verified",
             message: `${entry.triangleCount} triangles promoted after byte, hash, provenance, and geometry checks`,
+            decodeMs,
           })
         } catch (caught) {
           if (controller.signal.aborted) {
@@ -299,12 +315,8 @@ export function MeshRegionPrioritizationExperiment() {
     }
   }, [manifest, verificationOrder, verificationRun])
 
-  const rawDuplicationPercent = partition === null || partition.monolithicGeometryBytes === 0
-    ? 0
-    : (partition.regionGeometryBytes - partition.monolithicGeometryBytes) / partition.monolithicGeometryBytes * 100
-  const packageOverheadPercent = partition === null || partition.monolithicPackageBytes === 0
-    ? 0
-    : (partition.regionPackageBytes - partition.monolithicPackageBytes) / partition.monolithicPackageBytes * 100
+  const decodedStates = Object.values(packageStates).filter((state) => state.decodeMs !== undefined)
+  const totalDecodeMs = decodedStates.reduce((total, state) => total + (state.decodeMs ?? 0), 0)
   const verifiedTriangles = manifest?.regions.reduce(
     (total, entry) => total + (packageStates[entry.id]?.status === "verified" ? entry.triangleCount : 0),
     0,
@@ -375,11 +387,23 @@ export function MeshRegionPrioritizationExperiment() {
             <div className={styles.payloadNote}>
               <p>
                 Raw regional geometry: {formatBytes(partition.regionGeometryBytes)} vs. {formatBytes(partition.monolithicGeometryBytes)}
-                {" "}({rawDuplicationPercent.toFixed(1)}% extra from shared vertices).
+                {" "}({formatPercentDelta(partition.regionGeometryBytes, partition.monolithicGeometryBytes)} from shared
+                {" "}boundary vertices).
               </p>
               <p>
-                Actual independent packages: {formatBytes(partition.regionPackageBytes)} vs. {formatBytes(partition.monolithicPackageBytes)}
-                {" "}({packageOverheadPercent.toFixed(1)}% package/provenance overhead).
+                Independent packages: {formatBytes(partition.regionPackageBytes)} vs. {formatBytes(partition.monolithicPackageBytes)}
+                {" "}for the whole mesh as one package in the same codec
+                {" "}({formatPercentDelta(partition.regionPackageBytes, partition.monolithicPackageBytes)} split overhead:
+                {" "}duplicated vertices, per-package headers, and provenance).
+              </p>
+              <p>
+                Shipped monolithic glTF: {formatBytes(partition.monolithicSourceBytes)}; the varint region packages are
+                {" "}{formatPercentDelta(partition.regionPackageBytes, partition.monolithicSourceBytes)} against it because
+                {" "}the glTF stores base64 float32 geometry inside JSON.
+              </p>
+              <p>
+                Browser-local decode (parse + geometry expansion, excluding fetch and hashing):
+                {" "}{decodedStates.length === 0 ? "not measured yet" : `${totalDecodeMs.toFixed(3)} ms across ${decodedStates.length} packages`}.
               </p>
             </div>
           )}
@@ -463,6 +487,7 @@ export function MeshRegionPrioritizationExperiment() {
                       <th>Region</th>
                       <th>Package</th>
                       <th>Raw geometry</th>
+                      <th>Local decode</th>
                       <th>Verification</th>
                       <th>Facing camera</th>
                       <th>Source rank</th>
@@ -478,6 +503,7 @@ export function MeshRegionPrioritizationExperiment() {
                           <td>{source.id}</td>
                           <td>{entry === undefined ? "missing" : formatBytes(entry.byteLength)}</td>
                           <td>{formatBytes(source.geometryBytes)}</td>
+                          <td>{formatDecode(state?.decodeMs)}</td>
                           <td
                             className={`${styles.verificationCell} ${
                               state?.status === "verified"
