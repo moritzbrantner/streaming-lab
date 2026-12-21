@@ -1,4 +1,12 @@
 import type {MeshGeometry} from "./object-asset"
+import {
+  encodeUnsignedVarints,
+  float32XorDeltas,
+  indicesFromZigzagDeltas,
+  positionsFromFloat32XorDeltas,
+  readUnsignedVarints,
+  zigzagIndexDeltas,
+} from "./mesh-varint-codec"
 
 export type RefinementCheckpointEntry = {
   level: number
@@ -276,47 +284,9 @@ function encodeBase64(bytes: Uint8Array) {
   return btoa(binary)
 }
 
-function encodeUnsignedVarints(values: number[]) {
-  const bytes: number[] = []
-  for (const originalValue of values) {
-    if (!Number.isInteger(originalValue) || originalValue < 0 || originalValue > 0xffffffff) {
-      throw new Error("varint values must be uint32")
-    }
-    let value = originalValue
-    while (value >= 0x80) {
-      bytes.push((value % 0x80) | 0x80)
-      value = Math.floor(value / 0x80)
-    }
-    bytes.push(value)
-  }
-  return Uint8Array.from(bytes)
-}
-
 function decodeUnsignedVarints(encoded: string, expectedCount: number, label: string) {
   const bytes = decodeBase64(encoded)
-  const values: number[] = []
-  let offset = 0
-
-  while (values.length < expectedCount) {
-    let value = 0
-    let shift = 0
-    while (true) {
-      if (offset >= bytes.length) throw new Error(`${label} varint payload ended early`)
-      const byte = bytes[offset]
-      offset += 1
-      const payload = byte & 0x7f
-      if (shift === 28 && payload > 0x0f) throw new Error(`${label} varint exceeds uint32`)
-      value += payload * 2 ** shift
-      if ((byte & 0x80) === 0) {
-        if (shift > 0 && payload === 0) throw new Error(`${label} varint is not canonical`)
-        values.push(value)
-        break
-      }
-      if (shift === 28) throw new Error(`${label} varint exceeds uint32`)
-      shift += 7
-    }
-  }
-
+  const {values, offset} = readUnsignedVarints(bytes, 0, expectedCount, label)
   if (offset !== bytes.length) throw new Error(`${label} varint payload has trailing bytes`)
   return values
 }
@@ -332,21 +302,7 @@ function decodePlainPositions(value: string, count: number): Array<[number, numb
 }
 
 function decodeCompressedPositions(value: string, count: number): Array<[number, number, number]> {
-  const deltas = decodeUnsignedVarints(value, count * 3, "refinement position")
-  const previous = [0, 0, 0]
-  const scratch = new DataView(new ArrayBuffer(4))
-  let offset = 0
-  return Array.from({length: count}, () => {
-    const position: [number, number, number] = [0, 0, 0]
-    for (let axis = 0; axis < 3; axis += 1) {
-      const bits = (previous[axis] ^ deltas[offset]) >>> 0
-      offset += 1
-      previous[axis] = bits
-      scratch.setUint32(0, bits, true)
-      position[axis] = scratch.getFloat32(0, true)
-    }
-    return position
-  })
+  return positionsFromFloat32XorDeltas(decodeUnsignedVarints(value, count * 3, "refinement position"), count)
 }
 
 function decodePlainIndices(value: string, triangles: number) {
@@ -358,41 +314,16 @@ function decodePlainIndices(value: string, triangles: number) {
 }
 
 function decodeCompressedIndices(value: string, triangles: number) {
-  const encoded = decodeUnsignedVarints(value, triangles * 3, "refinement index")
-  let previous = 0
-  return encoded.map((zigzag) => {
-    const delta = zigzag % 2 === 0 ? zigzag / 2 : -(zigzag + 1) / 2
-    const index = previous + delta
-    if (!Number.isInteger(index) || index < 0 || index > 0xffff) {
-      throw new Error("compressed refinement index is outside uint16 range")
-    }
-    previous = index
-    return index
-  })
+  return indicesFromZigzagDeltas(
+    decodeUnsignedVarints(value, triangles * 3, "refinement index"),
+    0xffff,
+    "compressed refinement",
+  )
 }
 
 export function compressMeshRefinementPackage(refinement: PlainMeshRefinementPackage): CompressedMeshRefinementPackage {
-  const positionBytes = decodeBase64(refinement.positions)
-  if (positionBytes.byteLength !== refinement.appendedVertices * 12) {
-    throw new Error("refinement position payload length mismatch")
-  }
-  const positionView = new DataView(positionBytes.buffer, positionBytes.byteOffset, positionBytes.byteLength)
-  const previousBits = [0, 0, 0]
-  const positionDeltas: number[] = []
-  for (let index = 0; index < refinement.appendedVertices * 3; index += 1) {
-    const axis = index % 3
-    const bits = positionView.getUint32(index * 4, true)
-    positionDeltas.push((bits ^ previousBits[axis]) >>> 0)
-    previousBits[axis] = bits
-  }
-
-  const indices = decodePlainIndices(refinement.indices, refinement.triangles)
-  let previousIndex = 0
-  const indexDeltas = indices.map((index) => {
-    const delta = index - previousIndex
-    previousIndex = index
-    return delta >= 0 ? delta * 2 : -delta * 2 - 1
-  })
+  const positionDeltas = float32XorDeltas(decodePlainPositions(refinement.positions, refinement.appendedVertices))
+  const indexDeltas = zigzagIndexDeltas(decodePlainIndices(refinement.indices, refinement.triangles))
 
   return {
     schemaVersion: 2,

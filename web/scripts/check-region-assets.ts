@@ -23,19 +23,19 @@ if (partition.regionPackageBytes !== manifest.regions.reduce((total, region) => 
 }
 
 for (const expectedFile of expected.files) {
-  const committedText = await readFile(new URL(expectedFile.file, outputDirectory), "utf8")
-  if (committedText !== expectedFile.text) {
+  const committedBytes = new Uint8Array(await readFile(new URL(expectedFile.file, outputDirectory)))
+  if (Buffer.compare(committedBytes, expectedFile.bytes) !== 0) {
     throw new Error(`${expectedFile.file}: committed bytes differ from deterministic source-derived output`)
   }
-  const parsed = parseMeshRegionPackage(committedText)
+  const parsed = parseMeshRegionPackage(committedBytes)
   const manifestEntry = manifest.regions.find((entry) => entry.id === parsed.region)
   if (manifestEntry === undefined) {
     throw new Error(`${expectedFile.file}: package is missing from the manifest`)
   }
-  if (Buffer.byteLength(committedText) !== manifestEntry.byteLength) {
+  if (committedBytes.byteLength !== manifestEntry.byteLength) {
     throw new Error(`${expectedFile.file}: byte length does not match the manifest`)
   }
-  if (createHash("sha256").update(committedText).digest("hex") !== manifestEntry.sha256) {
+  if (createHash("sha256").update(committedBytes).digest("hex") !== manifestEntry.sha256) {
     throw new Error(`${expectedFile.file}: SHA-256 does not match the manifest`)
   }
   const geometrySha256 = createHash("sha256")
@@ -47,7 +47,7 @@ for (const expectedFile of expected.files) {
 }
 
 const committedFiles = (await readdir(outputDirectory))
-  .filter((file) => file === "manifest.json" || /^region-[a-z]+\.json$/.test(file))
+  .filter((file) => file === "manifest.json" || /^region-[a-z]+\.(json|bin)$/.test(file))
   .toSorted()
 const expectedFiles = ["manifest.json", ...expected.files.map((file) => file.file)].toSorted()
 if (JSON.stringify(committedFiles) !== JSON.stringify(expectedFiles)) {
