@@ -1,4 +1,4 @@
-import type {MeshGeometry} from "./object-asset"
+import type { MeshGeometry } from "./object-asset";
 import {
   encodeUnsignedVarints,
   float32XorDeltas,
@@ -6,85 +6,85 @@ import {
   positionsFromFloat32XorDeltas,
   readUnsignedVarints,
   zigzagIndexDeltas,
-} from "./mesh-varint-codec"
+} from "./mesh-varint-codec";
 
 export type RefinementCheckpointEntry = {
-  level: number
-  label: string
-  file: string
-  byteLength: number
-  vertices: number
-  triangles: number
-  sha256: string
-  geometrySha256: string
-}
+  level: number;
+  label: string;
+  file: string;
+  byteLength: number;
+  vertices: number;
+  triangles: number;
+  sha256: string;
+  geometrySha256: string;
+};
 
 export type RefinementDeltaEntry = {
-  fromLevel: number
-  toLevel: number
-  file: string
-  byteLength: number
-  appendedVertices: number
-  triangles: number
-  sha256: string
-  baseGeometrySha256: string
-  resultGeometrySha256: string
-}
+  fromLevel: number;
+  toLevel: number;
+  file: string;
+  byteLength: number;
+  appendedVertices: number;
+  triangles: number;
+  sha256: string;
+  baseGeometrySha256: string;
+  resultGeometrySha256: string;
+};
 
 export type RefinementManifest = {
-  schemaVersion: 2
-  asset: string
-  sourceCheckpoint: string
-  sourceGeometrySha256: string
-  checkpoints: RefinementCheckpointEntry[]
-  refinements: RefinementDeltaEntry[]
-  compressedRefinements: RefinementDeltaEntry[]
-}
+  schemaVersion: 2;
+  asset: string;
+  sourceCheckpoint: string;
+  sourceGeometrySha256: string;
+  checkpoints: RefinementCheckpointEntry[];
+  refinements: RefinementDeltaEntry[];
+  compressedRefinements: RefinementDeltaEntry[];
+};
 
 type MeshRefinementPackageBase = {
-  fromLevel: number
-  toLevel: number
-  baseGeometrySha256: string
-  resultGeometrySha256: string
-  appendedVertices: number
-  resultVertices: number
-  triangles: number
-  positions: string
-  indices: string
-}
+  fromLevel: number;
+  toLevel: number;
+  baseGeometrySha256: string;
+  resultGeometrySha256: string;
+  appendedVertices: number;
+  resultVertices: number;
+  triangles: number;
+  positions: string;
+  indices: string;
+};
 
 export type PlainMeshRefinementPackage = MeshRefinementPackageBase & {
-  schemaVersion: 1
-  positionEncoding: "float32-le-base64"
-  indexEncoding: "uint16-le-base64"
-}
+  schemaVersion: 1;
+  positionEncoding: "float32-le-base64";
+  indexEncoding: "uint16-le-base64";
+};
 
 export type CompressedMeshRefinementPackage = MeshRefinementPackageBase & {
-  schemaVersion: 2
-  positionEncoding: "float32-xor-varint-base64"
-  indexEncoding: "delta-zigzag-varint-base64"
-}
+  schemaVersion: 2;
+  positionEncoding: "float32-xor-varint-base64";
+  indexEncoding: "delta-zigzag-varint-base64";
+};
 
-export type MeshRefinementPackage = PlainMeshRefinementPackage | CompressedMeshRefinementPackage
+export type MeshRefinementPackage = PlainMeshRefinementPackage | CompressedMeshRefinementPackage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isPositiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value > 0
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 function isSha256(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
 function isAssetFile(value: unknown, suffix: "gltf" | "json"): value is string {
-  return typeof value === "string" && new RegExp(`^[a-z0-9-]+\\.${suffix}$`).test(value)
+  return typeof value === "string" && new RegExp(`^[a-z0-9-]+\\.${suffix}$`).test(value);
 }
 
 function parseRefinementEntries(
@@ -92,7 +92,7 @@ function parseRefinementEntries(
   checkpoints: RefinementCheckpointEntry[],
   label: string,
 ): RefinementDeltaEntry[] {
-  if (!Array.isArray(value)) throw new Error(`invalid ${label}`)
+  if (!Array.isArray(value)) throw new Error(`invalid ${label}`);
 
   const refinements = value.map((entry, index): RefinementDeltaEntry => {
     if (
@@ -107,7 +107,7 @@ function parseRefinementEntries(
       !isSha256(entry.baseGeometrySha256) ||
       !isSha256(entry.resultGeometrySha256)
     ) {
-      throw new Error(`invalid ${label} entry ${index}`)
+      throw new Error(`invalid ${label} entry ${index}`);
     }
     if (
       entry.baseGeometrySha256 !== checkpoints[index]?.geometrySha256 ||
@@ -115,7 +115,7 @@ function parseRefinementEntries(
       entry.appendedVertices !== checkpoints[index + 1]?.vertices - checkpoints[index]?.vertices ||
       entry.triangles !== checkpoints[index + 1]?.triangles
     ) {
-      throw new Error(`${label} entry ${index} does not bind adjacent checkpoints`)
+      throw new Error(`${label} entry ${index} does not bind adjacent checkpoints`);
     }
     return {
       fromLevel: index,
@@ -127,17 +127,17 @@ function parseRefinementEntries(
       sha256: entry.sha256,
       baseGeometrySha256: entry.baseGeometrySha256,
       resultGeometrySha256: entry.resultGeometrySha256,
-    }
-  })
+    };
+  });
 
   if (refinements.length !== checkpoints.length - 1) {
-    throw new Error(`${label} must provide one delta between every checkpoint`)
+    throw new Error(`${label} must provide one delta between every checkpoint`);
   }
-  return refinements
+  return refinements;
 }
 
 export function parseRefinementManifest(text: string): RefinementManifest {
-  const value: unknown = JSON.parse(text)
+  const value: unknown = JSON.parse(text);
   if (
     !isRecord(value) ||
     value.schemaVersion !== 2 ||
@@ -146,7 +146,7 @@ export function parseRefinementManifest(text: string): RefinementManifest {
     !isSha256(value.sourceGeometrySha256) ||
     !Array.isArray(value.checkpoints)
   ) {
-    throw new Error("invalid refinement manifest")
+    throw new Error("invalid refinement manifest");
   }
 
   const checkpoints = value.checkpoints.map((entry, level): RefinementCheckpointEntry => {
@@ -161,7 +161,7 @@ export function parseRefinementManifest(text: string): RefinementManifest {
       !isSha256(entry.sha256) ||
       !isSha256(entry.geometrySha256)
     ) {
-      throw new Error(`invalid refinement checkpoint ${level}`)
+      throw new Error(`invalid refinement checkpoint ${level}`);
     }
     return {
       level,
@@ -172,35 +172,35 @@ export function parseRefinementManifest(text: string): RefinementManifest {
       triangles: entry.triangles,
       sha256: entry.sha256,
       geometrySha256: entry.geometrySha256,
-    }
-  })
+    };
+  });
 
   if (checkpoints.length < 2) {
-    throw new Error("refinement manifest requires at least two checkpoints")
+    throw new Error("refinement manifest requires at least two checkpoints");
   }
   for (let level = 1; level < checkpoints.length; level += 1) {
     if (
       checkpoints[level].vertices <= checkpoints[level - 1].vertices ||
       checkpoints[level].triangles <= checkpoints[level - 1].triangles
     ) {
-      throw new Error("refinement checkpoint detail must strictly increase")
+      throw new Error("refinement checkpoint detail must strictly increase");
     }
   }
 
-  const refinements = parseRefinementEntries(value.refinements, checkpoints, "refinement packages")
+  const refinements = parseRefinementEntries(value.refinements, checkpoints, "refinement packages");
   const compressedRefinements = parseRefinementEntries(
     value.compressedRefinements,
     checkpoints,
     "compressed refinement packages",
-  )
+  );
 
-  const source = checkpoints.at(-1)
+  const source = checkpoints.at(-1);
   if (
     source === undefined ||
     value.sourceCheckpoint !== source.file ||
     value.sourceGeometrySha256 !== source.geometrySha256
   ) {
-    throw new Error("refinement source must be the highest-detail checkpoint")
+    throw new Error("refinement source must be the highest-detail checkpoint");
   }
 
   return {
@@ -211,11 +211,11 @@ export function parseRefinementManifest(text: string): RefinementManifest {
     checkpoints,
     refinements,
     compressedRefinements,
-  }
+  };
 }
 
 export function parseMeshRefinementPackage(text: string): MeshRefinementPackage {
-  const value: unknown = JSON.parse(text)
+  const value: unknown = JSON.parse(text);
   if (
     !isRecord(value) ||
     ![1, 2].includes(value.schemaVersion as number) ||
@@ -229,7 +229,7 @@ export function parseMeshRefinementPackage(text: string): MeshRefinementPackage 
     typeof value.positions !== "string" ||
     typeof value.indices !== "string"
   ) {
-    throw new Error("invalid mesh refinement package")
+    throw new Error("invalid mesh refinement package");
   }
 
   const common = {
@@ -242,7 +242,7 @@ export function parseMeshRefinementPackage(text: string): MeshRefinementPackage 
     triangles: value.triangles,
     positions: value.positions,
     indices: value.indices,
-  }
+  };
 
   if (
     value.schemaVersion === 1 &&
@@ -254,7 +254,7 @@ export function parseMeshRefinementPackage(text: string): MeshRefinementPackage 
       ...common,
       positionEncoding: "float32-le-base64",
       indexEncoding: "uint16-le-base64",
-    }
+    };
   }
   if (
     value.schemaVersion === 2 &&
@@ -266,51 +266,59 @@ export function parseMeshRefinementPackage(text: string): MeshRefinementPackage 
       ...common,
       positionEncoding: "float32-xor-varint-base64",
       indexEncoding: "delta-zigzag-varint-base64",
-    }
+    };
   }
-  throw new Error("unsupported mesh refinement encoding")
+  throw new Error("unsupported mesh refinement encoding");
 }
 
 function decodeBase64(value: string) {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 
 function encodeBase64(bytes: Uint8Array) {
-  let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 function decodeUnsignedVarints(encoded: string, expectedCount: number, label: string) {
-  const bytes = decodeBase64(encoded)
-  const {values, offset} = readUnsignedVarints(bytes, 0, expectedCount, label)
-  if (offset !== bytes.length) throw new Error(`${label} varint payload has trailing bytes`)
-  return values
+  const bytes = decodeBase64(encoded);
+  const { values, offset } = readUnsignedVarints(bytes, 0, expectedCount, label);
+  if (offset !== bytes.length) throw new Error(`${label} varint payload has trailing bytes`);
+  return values;
 }
 
 function decodePlainPositions(value: string, count: number): Array<[number, number, number]> {
-  const bytes = decodeBase64(value)
-  if (bytes.byteLength !== count * 12) throw new Error("refinement position payload length mismatch")
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return Array.from({length: count}, (_, index) => {
-    const offset = index * 12
-    return [view.getFloat32(offset, true), view.getFloat32(offset + 4, true), view.getFloat32(offset + 8, true)]
-  })
+  const bytes = decodeBase64(value);
+  if (bytes.byteLength !== count * 12)
+    throw new Error("refinement position payload length mismatch");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length: count }, (_, index) => {
+    const offset = index * 12;
+    return [
+      view.getFloat32(offset, true),
+      view.getFloat32(offset + 4, true),
+      view.getFloat32(offset + 8, true),
+    ];
+  });
 }
 
 function decodeCompressedPositions(value: string, count: number): Array<[number, number, number]> {
-  return positionsFromFloat32XorDeltas(decodeUnsignedVarints(value, count * 3, "refinement position"), count)
+  return positionsFromFloat32XorDeltas(
+    decodeUnsignedVarints(value, count * 3, "refinement position"),
+    count,
+  );
 }
 
 function decodePlainIndices(value: string, triangles: number) {
-  const count = triangles * 3
-  const bytes = decodeBase64(value)
-  if (bytes.byteLength !== count * 2) throw new Error("refinement index payload length mismatch")
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return Array.from({length: count}, (_, index) => view.getUint16(index * 2, true))
+  const count = triangles * 3;
+  const bytes = decodeBase64(value);
+  if (bytes.byteLength !== count * 2) throw new Error("refinement index payload length mismatch");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length: count }, (_, index) => view.getUint16(index * 2, true));
 }
 
 function decodeCompressedIndices(value: string, triangles: number) {
@@ -318,12 +326,18 @@ function decodeCompressedIndices(value: string, triangles: number) {
     decodeUnsignedVarints(value, triangles * 3, "refinement index"),
     0xffff,
     "compressed refinement",
-  )
+  );
 }
 
-export function compressMeshRefinementPackage(refinement: PlainMeshRefinementPackage): CompressedMeshRefinementPackage {
-  const positionDeltas = float32XorDeltas(decodePlainPositions(refinement.positions, refinement.appendedVertices))
-  const indexDeltas = zigzagIndexDeltas(decodePlainIndices(refinement.indices, refinement.triangles))
+export function compressMeshRefinementPackage(
+  refinement: PlainMeshRefinementPackage,
+): CompressedMeshRefinementPackage {
+  const positionDeltas = float32XorDeltas(
+    decodePlainPositions(refinement.positions, refinement.appendedVertices),
+  );
+  const indexDeltas = zigzagIndexDeltas(
+    decodePlainIndices(refinement.indices, refinement.triangles),
+  );
 
   return {
     schemaVersion: 2,
@@ -338,31 +352,32 @@ export function compressMeshRefinementPackage(refinement: PlainMeshRefinementPac
     indexEncoding: "delta-zigzag-varint-base64",
     positions: encodeBase64(encodeUnsignedVarints(positionDeltas)),
     indices: encodeBase64(encodeUnsignedVarints(indexDeltas)),
-  }
+  };
 }
 
 export function serializeMeshRefinementPackage(refinement: MeshRefinementPackage) {
-  return `${JSON.stringify(refinement)}\n`
+  return `${JSON.stringify(refinement)}\n`;
 }
 
 export function canonicalMeshBytes(geometry: MeshGeometry) {
-  const bytes = new Uint8Array(8 + geometry.positions.length * 12 + geometry.indices.length * 4)
-  const view = new DataView(bytes.buffer)
-  view.setUint32(0, geometry.positions.length, true)
-  view.setUint32(4, geometry.indices.length, true)
-  let offset = 8
+  const bytes = new Uint8Array(8 + geometry.positions.length * 12 + geometry.indices.length * 4);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, geometry.positions.length, true);
+  view.setUint32(4, geometry.indices.length, true);
+  let offset = 8;
   for (const position of geometry.positions) {
     for (const component of position) {
-      view.setFloat32(offset, Math.fround(component), true)
-      offset += 4
+      view.setFloat32(offset, Math.fround(component), true);
+      offset += 4;
     }
   }
   for (const index of geometry.indices) {
-    if (!Number.isInteger(index) || index < 0) throw new Error("mesh indices must be non-negative integers")
-    view.setUint32(offset, index, true)
-    offset += 4
+    if (!Number.isInteger(index) || index < 0)
+      throw new Error("mesh indices must be non-negative integers");
+    view.setUint32(offset, index, true);
+    offset += 4;
   }
-  return bytes
+  return bytes;
 }
 
 export function applyMeshRefinement(
@@ -371,23 +386,25 @@ export function applyMeshRefinement(
   baseGeometrySha256: string,
 ): MeshGeometry {
   if (baseGeometrySha256 !== refinement.baseGeometrySha256) {
-    throw new Error("refinement base geometry fingerprint mismatch")
+    throw new Error("refinement base geometry fingerprint mismatch");
   }
 
-  const appended = refinement.schemaVersion === 1
-    ? decodePlainPositions(refinement.positions, refinement.appendedVertices)
-    : decodeCompressedPositions(refinement.positions, refinement.appendedVertices)
-  const positions = [...base.positions, ...appended]
+  const appended =
+    refinement.schemaVersion === 1
+      ? decodePlainPositions(refinement.positions, refinement.appendedVertices)
+      : decodeCompressedPositions(refinement.positions, refinement.appendedVertices);
+  const positions = [...base.positions, ...appended];
   if (positions.length !== refinement.resultVertices) {
-    throw new Error("refinement result vertex count mismatch")
+    throw new Error("refinement result vertex count mismatch");
   }
 
-  const indices = refinement.schemaVersion === 1
-    ? decodePlainIndices(refinement.indices, refinement.triangles)
-    : decodeCompressedIndices(refinement.indices, refinement.triangles)
+  const indices =
+    refinement.schemaVersion === 1
+      ? decodePlainIndices(refinement.indices, refinement.triangles)
+      : decodeCompressedIndices(refinement.indices, refinement.triangles);
   if (indices.some((index) => index >= positions.length)) {
-    throw new Error("refinement index points outside the resulting vertex set")
+    throw new Error("refinement index points outside the resulting vertex set");
   }
 
-  return {positions, indices}
+  return { positions, indices };
 }

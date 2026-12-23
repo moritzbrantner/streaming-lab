@@ -1,217 +1,226 @@
-"use client"
+"use client";
 
-import {type ChangeEvent, useMemo, useState} from "react"
+import { Button } from "@moritzbrantner/ui/components/stable/button";
 import {
-  simulateSpatialWorldStreaming,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@moritzbrantner/ui/components/stable/table";
+import { useMemo, useState } from "react";
+
+import {
   type SpatialBoundaryPolicy,
+  type SpatialChunkState,
   type SpatialPriorityStrategy,
-  type SpatialWorldStreamingResult,
+  type SpatialTraversalStepResult,
   WORLDGEN_CACHE_LIMIT,
-} from "@/lib/spatial-world-streaming"
-import styles from "./spatial-world-streaming-experiment.module.css"
+  simulateSpatialWorldStreaming,
+} from "../lib/spatial-world-streaming";
+import { Experiment, Legend, SelectControl, type Tone, toneClass } from "./experiment";
+import { NumericControl } from "./numeric-control";
 
-type Scenario = {
-  id: string
-  label: string
-  strategy: SpatialPriorityStrategy
-  boundaryPolicy: SpatialBoundaryPolicy
+type ScenarioId = "distance-restart" | "distance-retain" | "movement-retain" | "view-retain";
+const scenarioLabels: Record<ScenarioId, string> = {
+  "distance-restart": "Nearest first, restart",
+  "distance-retain": "Nearest first",
+  "movement-retain": "Movement first",
+  "view-retain": "View first",
+};
+const scenarioIds = Object.keys(scenarioLabels) as ScenarioId[];
+
+export function formatAverage(value: number | null, misses: number) {
+  const average = value === null ? "never" : `${value.toFixed(1)} ms`;
+  return misses === 0 ? average : `${average}, ${misses} missed`;
 }
 
-const scenarios: Scenario[] = [
-  {
-    id: "distance-restart",
-    label: "Distance · restart",
-    strategy: "distance",
-    boundaryPolicy: "restart",
-  },
-  {
-    id: "distance-retain",
-    label: "Distance · retain",
-    strategy: "distance",
-    boundaryPolicy: "retain",
-  },
-  {
-    id: "movement-retain",
-    label: "Movement · retain",
-    strategy: "movement",
-    boundaryPolicy: "retain",
-  },
-  {
-    id: "view-retain",
-    label: "View · retain",
-    strategy: "view",
-    boundaryPolicy: "retain",
-  },
-]
+const stateTone: Record<SpatialChunkState["state"], Tone> = {
+  ready: "primary",
+  generating: "warning",
+  queued: "muted",
+};
 
-function NumberControl({
-  label,
-  value,
-  min,
-  max,
-  step,
-  unit,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  unit: string
-  onChange: (value: number) => void
-}) {
+function ChunkWindow({ step }: { step: SpatialTraversalStepResult }) {
+  const chunks = step.chunks.toSorted((left, right) => left.z - right.z || left.x - right.x);
+  const count = (state: SpatialChunkState["state"]) =>
+    chunks.filter((chunk) => chunk.state === state).length;
   return (
-    <label className={`control ${styles.numberControl}`}>
-      <span>
-        {label}
-        <output>{value.toLocaleString()} {unit}</output>
-      </span>
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => {
-          const next = Number(event.target.value)
-          if (Number.isFinite(next) && next >= min && next <= max) onChange(next)
-        }}
+    <figure className="grid content-start gap-2">
+      <div
+        role="img"
+        aria-label={`Chunks around the player at move ${step.index}: ${count("ready")} ready, ${count("generating")} generating, ${count("queued")} queued`}
+        className="grid max-w-72 grid-cols-7 gap-1"
+      >
+        {chunks.map((chunk) => (
+          <span
+            key={`${chunk.x}:${chunk.z}`}
+            title={`Chunk ${chunk.x}, ${chunk.z}: ${chunk.state}${chunk.viewFacing ? ", in view" : ""}`}
+            className={`relative grid aspect-square place-items-center rounded-sm text-xs tabular-nums ${chunk.viewFacing ? "ring-2 ring-foreground/60" : ""}`}
+          >
+            <span
+              className={`absolute inset-0 rounded-sm ${toneClass[stateTone[chunk.state]]} ${chunk.state === "ready" ? "opacity-35" : "opacity-60"}`}
+            />
+            <span className="relative">{chunk.resolution}</span>
+          </span>
+        ))}
+      </div>
+      <Legend
+        items={[
+          ["primary", "ready"],
+          ["warning", "generating"],
+          ["muted", "queued"],
+        ]}
       />
-    </label>
-  )
-}
-
-function formatAverage(value: number | null, misses: number) {
-  const average = value === null ? "—" : `${value.toFixed(1)} ms`
-  return misses === 0 ? average : `${average} · ${misses} missed`
-}
-
-function ScenarioRow({
-  scenario,
-  result,
-}: {
-  scenario: Scenario
-  result: SpatialWorldStreamingResult
-}) {
-  return (
-    <tr>
-      <th scope="row">{scenario.label}</th>
-      <td>{result.requestedChunks}</td>
-      <td>{result.cacheHits}</td>
-      <td>{result.retainedTasks}</td>
-      <td>{result.maxQueueDepth}</td>
-      <td>{result.wastedGenerationMs.toFixed(0)} ms</td>
-      <td>{formatAverage(result.averageFirstUsefulMs, result.missedFirstUsefulWindows)}</td>
-      <td>{formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows)}</td>
-    </tr>
-  )
+      <figcaption className="text-xs text-muted-foreground">
+        Numbers are chunk resolution. Outlined chunks are in view.
+      </figcaption>
+    </figure>
+  );
 }
 
 export function SpatialWorldStreamingExperiment() {
-  const [movementIntervalMs, setMovementIntervalMs] = useState(70)
-  const [cacheLimit, setCacheLimit] = useState(WORLDGEN_CACHE_LIMIT)
+  const [movementIntervalMs, setMovementIntervalMs] = useState(70);
+  const [cacheLimit, setCacheLimit] = useState(WORLDGEN_CACHE_LIMIT);
+  const [selected, setSelected] = useState<ScenarioId>("view-retain");
+  const [move, setMove] = useState(6);
 
   const comparisons = useMemo(
     () =>
-      scenarios.map((scenario) => ({
-        scenario,
-        result: simulateSpatialWorldStreaming({
-          strategy: scenario.strategy,
-          boundaryPolicy: scenario.boundaryPolicy,
-          movementIntervalMs,
-          cacheLimit,
-        }),
-      })),
+      scenarioIds.map((id) => {
+        const [strategy, boundaryPolicy] = id.split("-") as [
+          SpatialPriorityStrategy,
+          SpatialBoundaryPolicy,
+        ];
+        return {
+          id,
+          result: simulateSpatialWorldStreaming({
+            strategy,
+            boundaryPolicy,
+            movementIntervalMs,
+            cacheLimit,
+          }),
+        };
+      }),
     [movementIntervalMs, cacheLimit],
-  )
-  const queueScale = Math.max(...comparisons.map(({result}) => result.maxQueueDepth), 1)
+  );
+  const queueScale = Math.max(...comparisons.map(({ result }) => result.maxQueueDepth), 1);
+  const step = comparisons.find(({ id }) => id === selected)?.result.steps[move - 1];
 
   return (
-    <section className="experiment" id="spatial-world-streaming">
-      <header className="experiment-header">
-        <div className="experiment-number">11</div>
-        <div>
-          <h2>Spatial world streaming</h2>
-          <p>
-            Move a WorldGen-shaped 7×7 chunk window around a deterministic square route and compare restart-on-boundary
-            work with retained, reprioritized scheduling.
-          </p>
-        </div>
-      </header>
-      <div className="experiment-body">
-        <div className="controls">
-          <NumberControl
-            label="Chunk-boundary interval"
+    <Experiment
+      id="spatial-world-streaming"
+      controls={
+        <>
+          <SelectControl
+            label="Order shown"
+            value={selected}
+            options={scenarioLabels}
+            onChange={setSelected}
+          />
+          <NumericControl
+            label="Time per chunk crossed"
             value={movementIntervalMs}
             min={20}
             max={500}
             step={5}
             unit="ms"
-            onChange={setMovementIntervalMs}
+            onCommit={setMovementIntervalMs}
+            slider
           />
-          <NumberControl
-            label="Cache capacity"
+          <NumericControl
+            label="Cache"
             value={cacheLimit}
             min={49}
             max={256}
-            step={1}
             unit="chunks"
-            onChange={setCacheLimit}
+            integer
+            onCommit={setCacheLimit}
+            slider
           />
-          <p className={styles.modelNote}>
-            Fixed to WorldGen&apos;s active radius and LOD bands: 9 near-field 32×32 chunks, 16 mid-field 16×16 chunks,
-            and 24 far-field 8×8 chunks.
-          </p>
-        </div>
-        <div className="visual-panel">
-          <div className={styles.tableWrap}>
-            <table className={styles.comparisonTable}>
-              <thead>
-                <tr>
-                  <th>Scheduler</th>
-                  <th>Requests</th>
-                  <th>Cache hits</th>
-                  <th>Retained</th>
-                  <th>Max pending</th>
-                  <th>Stale CPU</th>
-                  <th>First useful</th>
-                  <th>Near field</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparisons.map(({scenario, result}) => (
-                  <ScenarioRow scenario={scenario} result={result} key={scenario.id} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className={styles.queueComparison} aria-label="Pending chunk work over the traversal">
-            {comparisons.map(({scenario, result}) => (
-              <div className={styles.queueRow} key={scenario.id}>
-                <strong>{scenario.label}</strong>
-                <div className={styles.queueBars}>
-                  {result.steps.map((step) => (
+          <NumericControl
+            label="Move"
+            value={move}
+            min={1}
+            max={12}
+            unit="of 12"
+            integer
+            onCommit={setMove}
+            slider
+          />
+        </>
+      }
+      note="The route starts with all 49 chunks ready. Generation cost is a fixed function of chunk position and resolution. A window is missed when the player crosses the next boundary before the needed chunk arrives. “Restart” throws away all waiting work at each boundary."
+    >
+      <div className="grid gap-6 md:grid-cols-[18rem_minmax(0,1fr)]">
+        {step ? <ChunkWindow step={step} /> : null}
+        <div className="grid content-start gap-3">
+          <p className="text-sm">Chunks waiting at each move</p>
+          {comparisons.map(({ id, result }) => (
+            <div key={id} className="grid grid-cols-[9rem_minmax(0,1fr)] items-end gap-3">
+              <span
+                className={`text-xs ${id === selected ? "font-medium" : "text-muted-foreground"}`}
+              >
+                {scenarioLabels[id]}
+              </span>
+              <div className="flex h-12 items-end gap-0.5">
+                {result.steps.map((item) => (
+                  <Button
+                    key={item.index}
+                    variant="ghost"
+                    aria-label={`${scenarioLabels[id]}, move ${item.index}: ${item.queueDepth} waiting`}
+                    aria-pressed={id === selected && item.index === move}
+                    title={`Move ${item.index}: ${item.queueDepth} waiting, ${item.requestedChunks} requested, ${item.retainedTasks} kept`}
+                    className="h-full min-w-0 flex-1 items-end rounded-xs p-0"
+                    onClick={() => {
+                      setSelected(id);
+                      setMove(item.index);
+                    }}
+                  >
                     <span
-                      key={step.index}
-                      style={{height: `${Math.max(3, step.queueDepth / queueScale * 100)}%`}}
-                      title={`Move ${step.index}: ${step.queueDepth} pending, ${step.requestedChunks} requested, ${step.retainedTasks} retained`}
+                      className={`w-full rounded-t-xs ${id === selected && item.index === move ? "bg-foreground" : "bg-primary"}`}
+                      style={{ height: `${Math.max(3, (item.queueDepth / queueScale) * 100)}%` }}
                     />
-                  ))}
-                </div>
+                  </Button>
+                ))}
               </div>
-            ))}
-          </div>
-
-          <p className="explanation">
-            The initial 7×7 area is warm so the comparison measures traversal rather than startup. Generation cost is a
-            deterministic function of chunk coordinate and LOD. “First useful” is the first newly missing near-field or
-            view-facing chunk that arrives after a move; “near field” is complete only when every collision-relevant chunk
-            for that view is available. Missed windows mean the player crossed another chunk boundary first.
-          </p>
+            </div>
+          ))}
         </div>
       </div>
-    </section>
-  )
+      <Table className="tabular-nums">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Order</TableHead>
+            <TableHead>First useful chunk</TableHead>
+            <TableHead>Near field ready</TableHead>
+            <TableHead>Requested</TableHead>
+            <TableHead>From cache</TableHead>
+            <TableHead>Kept</TableHead>
+            <TableHead>Most waiting</TableHead>
+            <TableHead>Wasted work</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {comparisons.map(({ id, result }) => (
+            <TableRow key={id} data-state={id === selected ? "selected" : undefined}>
+              <TableHead scope="row">{scenarioLabels[id]}</TableHead>
+              <TableCell>
+                {formatAverage(result.averageFirstUsefulMs, result.missedFirstUsefulWindows)}
+              </TableCell>
+              <TableCell>
+                {formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows)}
+              </TableCell>
+              <TableCell>{result.requestedChunks}</TableCell>
+              <TableCell>{result.cacheHits}</TableCell>
+              <TableCell>{result.retainedTasks}</TableCell>
+              <TableCell>{result.maxQueueDepth}</TableCell>
+              <TableCell>{result.wastedGenerationMs.toFixed(0)} ms</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Experiment>
+  );
 }

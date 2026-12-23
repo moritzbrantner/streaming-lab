@@ -1,7 +1,9 @@
 node_modules/
 .bun/
-web/.next/
+.next/
 web/out/
-web/node_modules/
-web/.bun/
+web/test-results/
+web/playwright-report/
+*.tsbuildinfo
+.artifacts/
 .DS_Store

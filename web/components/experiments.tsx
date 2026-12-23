@@ -1,215 +1,318 @@
-"use client"
+"use client";
 
-import {useMemo, useState} from "react"
+import { useMemo, useState } from "react";
+
 import {
   calculateChunkingMetrics,
+  qualityLevels,
   simulateAdaptiveBitrate,
   simulateBuffer,
   simulateNetwork,
-} from "@/lib/models"
-import {NumericControl} from "./numeric-control"
-
-function Metric({label, value}: {label: string; value: string}) {
-  return (
-    <div className="metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
-
-function ExperimentHeader({number, title, summary}: {number: string; title: string; summary: string}) {
-  return (
-    <header className="experiment-header">
-      <div className="experiment-number">{number}</div>
-      <div>
-        <h2>{title}</h2>
-        <p>{summary}</p>
-      </div>
-    </header>
-  )
-}
+} from "../lib/models";
+import {
+  Bar,
+  ColumnChart,
+  Experiment,
+  Legend,
+  Readings,
+  SwitchControl,
+  toneClass,
+} from "./experiment";
+import { NumericControl } from "./numeric-control";
 
 export function ChunkingExperiment() {
-  const [chunkBytes, setChunkBytes] = useState(16_384)
-  const [framingBytes, setFramingBytes] = useState(32)
+  const [chunkBytes, setChunkBytes] = useState(16_384);
+  const [framingBytes, setFramingBytes] = useState(32);
   const metrics = useMemo(
     () => calculateChunkingMetrics(1_000_000, chunkBytes, framingBytes, 1_000_000),
     [chunkBytes, framingBytes],
-  )
+  );
+  const shownChunks = Math.min(metrics.chunks, 64);
 
   return (
-    <section className="experiment" id="chunking">
-      <ExperimentHeader
-        number="01"
-        title="Chunking: responsiveness versus overhead"
-        summary="Smaller chunks can make the first useful bytes available sooner, but every chunk carries framing and bookkeeping overhead."
+    <Experiment
+      id="chunking"
+      controls={
+        <>
+          <NumericControl
+            label="Chunk size"
+            value={chunkBytes}
+            min={1_024}
+            max={131_072}
+            step={1_024}
+            unit="bytes"
+            onCommit={setChunkBytes}
+            slider
+          />
+          <NumericControl
+            label="Framing per chunk"
+            value={framingBytes}
+            min={0}
+            max={256}
+            step={8}
+            unit="bytes"
+            onCommit={setFramingBytes}
+            slider
+          />
+        </>
+      }
+      note="Real protocols add headers, indexes, checksums, encryption records and scheduling work around each piece, so the cost per chunk is rarely zero."
+    >
+      <figure className="grid gap-2 text-xs text-muted-foreground">
+        <figcaption>
+          {metrics.chunks > shownChunks
+            ? `The first ${shownChunks} of ${metrics.chunks.toLocaleString("en")} chunks, framing drawn to scale`
+            : "All chunks of 1 MB, framing drawn to scale"}
+        </figcaption>
+        <div
+          role="img"
+          aria-label={`1 MB divided into ${metrics.chunks} chunks`}
+          className="flex h-24 gap-0.5"
+        >
+          {Array.from({ length: shownChunks }, (_, index) => (
+            <span key={index} className="flex min-w-0 flex-1 overflow-hidden rounded-xs bg-primary">
+              <span
+                className="h-full bg-warning"
+                style={{ width: `${(framingBytes / (chunkBytes + framingBytes)) * 100}%` }}
+              />
+            </span>
+          ))}
+        </div>
+        <Legend
+          items={[
+            ["primary", "payload"],
+            ["warning", "framing"],
+          ]}
+        />
+      </figure>
+      <Readings
+        items={[
+          ["Chunks for 1 MB", metrics.chunks.toLocaleString("en")],
+          ["First chunk at 1 MB/s", `${metrics.firstChunkSerializationMs.toFixed(1)} ms`],
+          ["Framing overhead", `${metrics.overheadBytes.toLocaleString("en")} B`],
+          ["Payload share", `${metrics.efficiencyPercent.toFixed(2)}%`],
+        ]}
       />
-      <div className="experiment-body">
-        <div className="controls">
-          <NumericControl label="Chunk size" value={chunkBytes} min={1_024} max={131_072} step={1_024} unit="bytes" onCommit={setChunkBytes} slider />
-          <NumericControl label="Framing per chunk" value={framingBytes} min={0} max={256} step={8} unit="bytes" onCommit={setFramingBytes} slider />
-        </div>
-        <div className="visual-panel">
-          <div className="metrics-grid">
-            <Metric label="Chunks for 1 MB" value={metrics.chunks.toLocaleString()} />
-            <Metric label="Framing overhead" value={`${metrics.overheadBytes.toLocaleString()} B`} />
-            <Metric label="Payload efficiency" value={`${metrics.efficiencyPercent.toFixed(2)}%`} />
-            <Metric label="First chunk on a 1 MB/s link" value={`${metrics.firstChunkSerializationMs.toFixed(1)} ms`} />
-          </div>
-          <div className="chunk-track" aria-label="Illustration of payload divided into chunks">
-            {Array.from({length: Math.min(metrics.chunks, 24)}, (_, index) => <span key={index} />)}
-          </div>
-          <p className="explanation">
-            This is the first streaming trade-off: latency improves when work is divided, but division is not free. Real protocols add headers, indexes, checksums, encryption records, and scheduling work around each piece.
-          </p>
-        </div>
-      </div>
-    </section>
-  )
+    </Experiment>
+  );
 }
 
 export function BackpressureExperiment() {
-  const [producerRate, setProducerRate] = useState(60)
-  const [consumerRate, setConsumerRate] = useState(35)
-  const [capacity, setCapacity] = useState(30)
+  const [producerRate, setProducerRate] = useState(60);
+  const [consumerRate, setConsumerRate] = useState(35);
+  const [capacity, setCapacity] = useState(30);
   const result = useMemo(
-    () => simulateBuffer({producerRate, consumerRate, capacity}),
+    () => simulateBuffer({ producerRate, consumerRate, capacity }),
     [producerRate, consumerRate, capacity],
-  )
+  );
 
   return (
-    <section className="experiment" id="backpressure">
-      <ExperimentHeader
-        number="02"
-        title="Buffers and backpressure"
-        summary="A buffer absorbs temporary mismatch. A bounded buffer cannot absorb a permanent mismatch, so pressure must eventually travel upstream."
+    <Experiment
+      id="backpressure"
+      controls={
+        <>
+          <NumericControl
+            label="Producer"
+            value={producerRate}
+            min={0}
+            max={100}
+            unit="chunks/s"
+            onCommit={setProducerRate}
+            slider
+          />
+          <NumericControl
+            label="Consumer"
+            value={consumerRate}
+            min={0}
+            max={100}
+            unit="chunks/s"
+            onCommit={setConsumerRate}
+            slider
+          />
+          <NumericControl
+            label="Buffer capacity"
+            value={capacity}
+            min={5}
+            max={100}
+            step={5}
+            unit="chunks"
+            onCommit={setCapacity}
+            slider
+          />
+        </>
+      }
+      note="If the producer stays faster than the consumer, a larger buffer only delays the moment of pressure. Backpressure keeps memory bounded."
+    >
+      <ColumnChart
+        label="Chunks in the buffer"
+        max={capacity}
+        maxLabel={`Capacity ${capacity}`}
+        start="0 s"
+        end="4 s"
+        columns={result.samples.map((sample) => ({
+          value: sample.occupancy,
+          title: `${sample.timeSeconds.toFixed(1)} s: ${sample.occupancy.toFixed(1)} chunks`,
+        }))}
       />
-      <div className="experiment-body">
-        <div className="controls">
-          <NumericControl label="Producer" value={producerRate} min={0} max={100} unit="chunks/s" onCommit={setProducerRate} slider />
-          <NumericControl label="Consumer" value={consumerRate} min={0} max={100} unit="chunks/s" onCommit={setConsumerRate} slider />
-          <NumericControl label="Buffer capacity" value={capacity} min={5} max={100} step={5} unit="chunks" onCommit={setCapacity} slider />
-        </div>
-        <div className="visual-panel">
-          <div className="buffer-chart" aria-label="Buffer occupancy over four simulated seconds">
-            {result.samples.map((sample) => (
-              <div className="buffer-column" key={sample.timeSeconds} title={`${sample.timeSeconds.toFixed(1)}s: ${sample.occupancy.toFixed(1)} chunks`}>
-                <span style={{height: `${Math.min(100, (sample.occupancy / capacity) * 100)}%`}} />
-              </div>
-            ))}
-          </div>
-          <div className="metrics-grid">
-            <Metric label="Accepted production" value={result.totalProduced.toFixed(1)} />
-            <Metric label="Consumed" value={result.totalConsumed.toFixed(1)} />
-            <Metric label="Blocked upstream" value={result.totalBlocked.toFixed(1)} />
-            <Metric label="Consumer starvation steps" value={result.starvationSteps.toString()} />
-          </div>
-          <p className="explanation">
-            When producer rate stays above consumer rate, increasing the buffer only delays the moment of pressure. Backpressure is the mechanism that keeps bounded-memory streaming systems stable instead of pretending the queue can grow forever.
-          </p>
-        </div>
-      </div>
-    </section>
-  )
+      <Readings
+        items={[
+          ["Accepted from producer", result.totalProduced.toFixed(1)],
+          ["Consumed", result.totalConsumed.toFixed(1)],
+          ["Held back at producer", result.totalBlocked.toFixed(1)],
+          ["Steps with a starved consumer", result.starvationSteps],
+        ]}
+      />
+    </Experiment>
+  );
 }
 
+const packetTone = { delivered: "primary", retried: "warning", lost: "destructive" } as const;
+
 export function NetworkExperiment() {
-  const [lossPercent, setLossPercent] = useState(12)
-  const [jitterMs, setJitterMs] = useState(180)
-  const [retry, setRetry] = useState(true)
+  const [lossPercent, setLossPercent] = useState(12);
+  const [jitterMs, setJitterMs] = useState(180);
+  const [retry, setRetry] = useState(true);
   const result = useMemo(
-    () => simulateNetwork({lossPercent, jitterMs, retry}),
+    () => simulateNetwork({ lossPercent, jitterMs, retry }),
     [lossPercent, jitterMs, retry],
-  )
+  );
+  const slowest = Math.max(1, ...result.packets.map((packet) => packet.latencyMs ?? 0));
 
   return (
-    <section className="experiment" id="network">
-      <ExperimentHeader
-        number="03"
-        title="Loss, jitter, and retry"
-        summary="Reliability can recover missing data, but recovery consumes time and bandwidth. Streaming design is often a choice about which failure is cheaper."
-      />
-      <div className="experiment-body">
-        <div className="controls">
-          <NumericControl label="Packet loss" value={lossPercent} min={0} max={40} unit="%" onCommit={setLossPercent} slider />
-          <NumericControl label="Additional jitter" value={jitterMs} min={0} max={500} step={10} unit="ms" onCommit={setJitterMs} slider />
-          <label className="toggle-control">
-            <input type="checkbox" checked={retry} onChange={(event) => setRetry(event.target.checked)} />
-            <span>Retry one lost transmission</span>
-          </label>
-        </div>
-        <div className="visual-panel">
-          <div className="packet-grid" aria-label="Packet outcomes">
-            {result.packets.map((packet) => (
-              <span
-                className={`packet packet-${packet.status}`}
-                key={packet.index}
-                title={`Packet ${packet.index + 1}: ${packet.status}${packet.latencyMs === null ? "" : ` in ${packet.latencyMs.toFixed(0)} ms`}`}
-              >
-                {packet.index + 1}
+    <Experiment
+      id="network"
+      controls={
+        <>
+          <NumericControl
+            label="Packet loss"
+            value={lossPercent}
+            min={0}
+            max={40}
+            unit="%"
+            onCommit={setLossPercent}
+            slider
+          />
+          <NumericControl
+            label="Added jitter"
+            value={jitterMs}
+            min={0}
+            max={500}
+            step={10}
+            unit="ms"
+            onCommit={setJitterMs}
+            slider
+          />
+          <SwitchControl label="Retry a lost packet once" checked={retry} onChange={setRetry} />
+        </>
+      }
+      note="A file transfer usually waits for every byte. A live call may prefer a gap over stale audio. The question is what lateness costs for this stream."
+    >
+      <figure className="grid gap-2">
+        <figcaption className="flex justify-between text-xs text-muted-foreground">
+          <span>Latency of each packet</span>
+          <span className="tabular-nums">{slowest.toFixed(0)} ms</span>
+        </figcaption>
+        <ol aria-label="Packet outcomes" className="flex h-52 gap-0.5 border-y sm:gap-1">
+          {result.packets.map((packet) => (
+            <li
+              key={packet.index}
+              data-status={packet.status}
+              title={`Packet ${packet.index + 1}: ${packet.status}${packet.latencyMs === null ? "" : ` in ${packet.latencyMs.toFixed(0)} ms`}`}
+              className="flex h-full min-w-0 flex-1 flex-col justify-end text-center text-[0.625rem] text-muted-foreground tabular-nums"
+            >
+              <span className="flex min-h-0 flex-1 items-end">
+                <span
+                  className={`w-full rounded-t-xs ${toneClass[packetTone[packet.status]]} ${packet.status === "lost" ? "opacity-30" : ""}`}
+                  style={{
+                    height: `${packet.latencyMs === null ? 100 : (packet.latencyMs / slowest) * 100}%`,
+                  }}
+                />
               </span>
-            ))}
-          </div>
-          <div className="legend">
-            <span><i className="legend-dot delivered" /> delivered</span>
-            <span><i className="legend-dot retried" /> delivered after retry</span>
-            <span><i className="legend-dot lost" /> lost</span>
-          </div>
-          <div className="metrics-grid">
-            <Metric label="Delivered" value={`${result.delivered}/${result.packets.length}`} />
-            <Metric label="Lost" value={result.lost.toString()} />
-            <Metric label="Recovered by retry" value={result.retried.toString()} />
-            <Metric label="Average delivered latency" value={`${result.averageLatencyMs.toFixed(0)} ms`} />
-          </div>
-          <p className="explanation">
-            File transfer usually values completeness enough to wait. Live voice may prefer a missing packet over replaying stale audio. The useful question is not “is retry good?” but “what does lateness cost for this stream?”
-          </p>
-        </div>
-      </div>
-    </section>
-  )
+              {packet.index + 1}
+            </li>
+          ))}
+        </ol>
+        <Legend
+          items={[
+            ["primary", "delivered"],
+            ["warning", "delivered after a retry"],
+            ["destructive", "lost"],
+          ]}
+        />
+      </figure>
+      <Readings
+        items={[
+          ["Delivered", `${result.delivered} of ${result.packets.length}`],
+          ["Lost", result.lost],
+          ["Recovered by a retry", result.retried],
+          ["Average latency", `${result.averageLatencyMs.toFixed(0)} ms`],
+        ]}
+      />
+    </Experiment>
+  );
 }
 
 export function AdaptiveBitrateExperiment() {
-  const [throughput, setThroughput] = useState(4)
-  const segments = useMemo(() => simulateAdaptiveBitrate(throughput), [throughput])
+  const [throughput, setThroughput] = useState(4);
+  const segments = useMemo(() => simulateAdaptiveBitrate(throughput), [throughput]);
+  const fastest = Math.max(...segments.map((segment) => segment.throughputMbps));
 
   return (
-    <section className="experiment" id="media">
-      <ExperimentHeader
-        number="04"
-        title="Adaptive media bitrate"
-        summary="Segmented media can trade quality for continuity by selecting a representation that fits recent network throughput with safety headroom."
-      />
-      <div className="experiment-body">
-        <div className="controls">
-          <NumericControl label="Typical throughput" value={throughput} min={0.5} max={8} step={0.5} unit="Mbps" onCommit={setThroughput} slider />
-          <div className="quality-key">
-            <span>240p · 0.35 Mbps</span>
-            <span>360p · 0.8 Mbps</span>
-            <span>720p · 2.5 Mbps</span>
-            <span>1080p · 5 Mbps</span>
-          </div>
-        </div>
-        <div className="visual-panel">
-          <div className="segment-list" aria-label="Adaptive bitrate choices over eight media segments">
-            {segments.map((segment) => (
-              <div className="segment-row" key={segment.index}>
-                <span className="segment-index">{segment.index + 1}</span>
-                <div className="throughput-track">
-                  <span style={{width: `${Math.min(100, (segment.throughputMbps / 8) * 100)}%`}} />
-                </div>
-                <strong>{segment.throughputMbps.toFixed(1)} Mbps</strong>
-                <span className="quality-badge">{segment.quality.label}</span>
+    <Experiment
+      id="media"
+      controls={
+        <>
+          <NumericControl
+            label="Typical throughput"
+            value={throughput}
+            min={0.5}
+            max={8}
+            step={0.5}
+            unit="Mbps"
+            onCommit={setThroughput}
+            slider
+          />
+          <dl className="grid gap-1 text-sm">
+            {qualityLevels.map((quality) => (
+              <div key={quality.label} className="flex justify-between">
+                <dt>{quality.label}</dt>
+                <dd className="text-muted-foreground tabular-nums">{quality.bitrateMbps} Mbps</dd>
               </div>
             ))}
-          </div>
-          <p className="explanation">
-            The model reserves 20% headroom and chooses the highest representation below that safe estimate. Real players also consider buffer depth, recent variance, segment duration, startup state, and switching cost.
-          </p>
-        </div>
-      </div>
-    </section>
-  )
+          </dl>
+        </>
+      }
+      note="The model keeps 20% headroom and takes the best quality below that. Real players also look at buffer depth, recent variance, segment length and the cost of switching."
+    >
+      <ol aria-label="Quality of eight segments" className="grid gap-3">
+        {segments.map((segment) => (
+          <li
+            key={segment.index}
+            className="grid grid-cols-[1.5rem_minmax(0,1fr)_5rem_3.5rem] items-center gap-3 text-sm tabular-nums"
+          >
+            <span className="text-muted-foreground">{segment.index + 1}</span>
+            <span className="grid gap-1">
+              <Bar value={segment.throughputMbps} max={fastest} tone="muted" />
+              <Bar
+                value={segment.quality.bitrateMbps}
+                max={fastest}
+                tone={segment.atRisk ? "destructive" : "primary"}
+              />
+            </span>
+            <span className="text-right">{segment.throughputMbps.toFixed(1)} Mbps</span>
+            <strong className="text-right font-medium">{segment.quality.label}</strong>
+          </li>
+        ))}
+      </ol>
+      <Legend
+        items={[
+          ["muted", "throughput"],
+          ["primary", "bitrate of the chosen quality"],
+          ...(segments.some((segment) => segment.atRisk)
+            ? [["destructive", "chosen bitrate exceeds throughput"] as const]
+            : []),
+        ]}
+      />
+    </Experiment>
+  );
 }

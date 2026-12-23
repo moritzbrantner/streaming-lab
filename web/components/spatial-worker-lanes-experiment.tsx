@@ -1,39 +1,24 @@
-"use client"
+"use client";
 
-import {type ChangeEvent, useMemo, useState} from "react"
-import {simulateSpatialWorldStreaming, type SpatialWorldStreamingResult} from "@/lib/spatial-world-streaming"
-import styles from "./spatial-worker-lanes-experiment.module.css"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@moritzbrantner/ui/components/stable/table";
+import { useMemo, useState } from "react";
 
-const laneCounts = [1, 2, 4] as const
+import { simulateSpatialWorldStreaming } from "../lib/spatial-world-streaming";
+import { Bar, Experiment } from "./experiment";
+import { NumericControl } from "./numeric-control";
+import { formatAverage } from "./spatial-world-streaming-experiment";
 
-function formatMs(value: number | null, misses: number) {
-  const formatted = value === null ? "—" : `${value.toFixed(1)} ms`
-  return misses === 0 ? formatted : `${formatted} · ${misses} missed`
-}
-
-function ResultRow({
-  lanes,
-  result,
-}: {
-  lanes: number
-  result: SpatialWorldStreamingResult
-}) {
-  return (
-    <tr>
-      <th scope="row">{lanes}</th>
-      <td>{formatMs(result.averageFirstUsefulMs, result.missedFirstUsefulWindows)}</td>
-      <td>{formatMs(result.averageNearFieldCompleteMs, result.missedNearFieldWindows)}</td>
-      <td>{result.maxQueueDepth}</td>
-      <td>{result.wastedGenerationMs.toFixed(0)} ms</td>
-      <td>{result.durationMs.toFixed(0)} ms</td>
-      <td>{result.workerUtilizationPercent.toFixed(1)}%</td>
-    </tr>
-  )
-}
+const laneCounts = [1, 2, 4] as const;
 
 export function SpatialWorkerLanesExperiment() {
-  const [movementIntervalMs, setMovementIntervalMs] = useState(35)
-
+  const [movementIntervalMs, setMovementIntervalMs] = useState(35);
   const comparisons = useMemo(
     () =>
       laneCounts.map((workerLanes) => ({
@@ -46,91 +31,62 @@ export function SpatialWorkerLanesExperiment() {
         }),
       })),
     [movementIntervalMs],
-  )
-
-  const maxPending = Math.max(...comparisons.map(({result}) => result.maxQueueDepth), 1)
+  );
+  const maxPending = Math.max(...comparisons.map(({ result }) => result.maxQueueDepth), 1);
 
   return (
-    <section className="experiment" id="spatial-worker-lanes">
-      <header className="experiment-header">
-        <div className="experiment-number">13</div>
-        <div>
-          <h2>Spatial worker lanes</h2>
-          <p>
-            Run the same retained, view-prioritized WorldGen-shaped traversal with one, two, or four independent generation
-            lanes to expose head-of-line delay and concurrency cost.
-          </p>
-        </div>
-      </header>
-
-      <div className="experiment-body">
-        <div className="controls">
-          <label className={styles.control}>
-            <span>
-              Chunk-boundary interval
-              <output>{movementIntervalMs} ms</output>
-            </span>
-            <input
-              type="number"
-              min={5}
-              max={500}
-              step={5}
-              value={movementIntervalMs}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                const next = Number(event.target.value)
-                if (Number.isFinite(next) && next >= 5 && next <= 500) {
-                  setMovementIntervalMs(next)
-                }
-              }}
-            />
-          </label>
-          <p className={styles.note}>
-            Lanes share one deterministic priority queue. Running work is non-preemptive, so a single lane can remain
-            occupied by older useful work while a newly urgent near-field chunk waits behind it.
-          </p>
-        </div>
-
-        <div className="visual-panel">
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Lanes</th>
-                  <th>First useful</th>
-                  <th>Near field</th>
-                  <th>Max pending</th>
-                  <th>Stale CPU</th>
-                  <th>Drain duration</th>
-                  <th>Utilization</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparisons.map(({workerLanes, result}) => (
-                  <ResultRow key={workerLanes} lanes={workerLanes} result={result} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className={styles.queueRows}>
-            {comparisons.map(({workerLanes, result}) => (
-              <div className={styles.queueRow} key={workerLanes}>
-                <strong>{workerLanes} lane{workerLanes === 1 ? "" : "s"}</strong>
-                <div className={styles.track}>
-                  <i style={{width: `${result.maxQueueDepth / maxPending * 100}%`}} />
-                </div>
-                <span>{result.maxQueueDepth} max pending · {result.maxBusyWorkers} busy</span>
-              </div>
-            ))}
-          </div>
-
-          <p className="explanation">
-            More lanes improve completion only by executing independent chunk jobs concurrently; they do not change LOD,
-            cache, priority, or cancellation semantics. Utilization is modeled busy time divided by available lane time,
-            while stale CPU counts work that finished after it stopped being useful.
-          </p>
-        </div>
-      </div>
-    </section>
-  )
+    <Experiment
+      id="spatial-worker-lanes"
+      controls={
+        <NumericControl
+          label="Time per chunk crossed"
+          value={movementIntervalMs}
+          min={5}
+          max={500}
+          step={5}
+          unit="ms"
+          onCommit={setMovementIntervalMs}
+          slider
+        />
+      }
+      note="All workers share one priority queue, and running work is never interrupted. More workers change only how many chunks are generated at once. Times are modeled. Wasted work finished after it stopped being needed."
+    >
+      <Table className="tabular-nums">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Workers</TableHead>
+            <TableHead>First useful chunk</TableHead>
+            <TableHead>Near field ready</TableHead>
+            <TableHead className="w-1/5">Most waiting</TableHead>
+            <TableHead>Wasted work</TableHead>
+            <TableHead>Queue empty after</TableHead>
+            <TableHead className="w-1/5">Busy</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {comparisons.map(({ workerLanes, result }) => (
+            <TableRow key={workerLanes}>
+              <TableHead scope="row">{workerLanes}</TableHead>
+              <TableCell>
+                {formatAverage(result.averageFirstUsefulMs, result.missedFirstUsefulWindows)}
+              </TableCell>
+              <TableCell>
+                {formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows)}
+              </TableCell>
+              <TableCell>
+                {result.maxQueueDepth}
+                <Bar value={result.maxQueueDepth} max={maxPending} />
+              </TableCell>
+              <TableCell>{result.wastedGenerationMs.toFixed(0)} ms</TableCell>
+              <TableCell>{result.durationMs.toFixed(0)} ms</TableCell>
+              <TableCell>
+                {result.workerUtilizationPercent.toFixed(1)}%, up to {result.maxBusyWorkers} at once
+                <Bar value={result.workerUtilizationPercent} max={100} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Experiment>
+  );
 }
