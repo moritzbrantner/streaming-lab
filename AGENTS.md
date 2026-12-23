@@ -13,9 +13,13 @@ Streaming Lab is a browser-first collection of deterministic, inspectable stream
 
 ## Authority boundaries
 
-- Deterministic experiment models under `web/lib` remain independent from React, Next.js, and presentation components.
+- Deterministic experiment models under `web/lib` remain independent from React, Next.js, and presentation components. `bun run check` enforces this.
 - UI code may project experiment state but must not redefine scheduling, buffering, delivery, provenance, or measurement semantics.
 
 ## Verification
 
-Run `bun run check` as the repository-owned completion gate after narrower affected tests.
+Run `bun run check` as the repository-owned completion gate after narrower affected tests, and `bun run --filter streaming-lab-web test:browser` for changes that a visitor can see.
+
+## Website
+
+`web/` uses the stack shared by all labs: Next.js static export, React, TypeScript, Tailwind 4 and `@moritzbrantner/ui`, with Bun for installs, scripts and unit tests and Playwright for browser tests. `web/lib/catalog.ts` lists every experiment with its topic, title and page address. The ids are also the anchors of the former single page, so keep them stable. Meshes are drawn by `@moritzbrantner/three-d-renderer` from 3D Lab; do not draw them by hand.

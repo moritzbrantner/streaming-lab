@@ -5,23 +5,36 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test",
+    "preview": "bun scripts/preview.ts",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "oxlint app components lib scripts test",
+    "format": "oxfmt app components lib scripts test *.ts *.json",
+    "format:check": "oxfmt --check app components lib scripts test *.ts *.json",
+    "test": "bun test components lib",
+    "test:browser": "playwright test",
     "generate:region-assets": "bun run scripts/generate-region-assets.ts",
     "check:assets": "bun run scripts/check-object-assets.ts && bun run scripts/check-refinement-assets.ts && bun run scripts/check-region-assets.ts",
     "check:boundaries": "bun run scripts/check-boundaries.ts",
-    "check": "bun run test && bun run typecheck && bun run check:assets && bun run check:boundaries && bun run build"
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run check:assets && bun run check:boundaries && bun run build"
   },
   "dependencies": {
+    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#b2514d41c994eb90dcc5cb8aa98d52b5a2d895f3",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#11c802dad5c0991e3e0e123fabd64b2b58ecdc00",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/postcss": "4.3.5",
     "@types/bun": "1.5.0",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "@types/three": "0.187.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
   }
 }

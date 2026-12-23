@@ -1,15 +1,12 @@
-import type { NextConfig } from "next"
+import type { NextConfig } from "next";
 
-const basePath = process.env.GITHUB_ACTIONS === "true" ? "/streaming-lab" : ""
+import { basePath } from "./lib/site";
 
 const nextConfig: NextConfig = {
   output: "export",
   trailingSlash: true,
   basePath,
-  assetPrefix: basePath,
-  images: {
-    unoptimized: true,
-  },
-}
+  images: { unoptimized: true },
+};
 
-export default nextConfig
+export default nextConfig;

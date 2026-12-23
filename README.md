@@ -4,7 +4,7 @@ Streaming Lab is a browser-first collection of interactive experiments for under
 
 The lab follows the same learning-by-experiment approach as Collision Lab: explain one primitive, make the trade-off visible, and keep the model small enough to inspect.
 
-## First experiments
+## Experiments
 
 - **Chunking** — see how chunk size trades first-byte latency against framing overhead.
 - **Buffers and backpressure** — vary producer rate, consumer rate, and buffer capacity to see when bounded memory forces the producer to slow down.
@@ -19,7 +19,7 @@ The lab follows the same learning-by-experiment approach as Collision Lab: expla
 
 ## Architecture
 
-The first slices are intentionally browser-first. The models live in TypeScript and the interactive site is a statically exported Next.js application deployed to GitHub Pages. Rust/WASM is deferred until an experiment benefits from compute-heavy codecs, parity/FEC, compression, or another reusable kernel.
+The experiments run in the browser. The models live in TypeScript, and the site is a statically exported Next.js application on GitHub Pages. It uses the page frame and components of [`ui`](https://github.com/moritzbrantner/ui) and draws streamed meshes with the renderer from [3D Lab](https://github.com/moritzbrantner/3d-lab). Rust/WASM is deferred until an experiment benefits from compute-heavy codecs, parity/FEC, compression, or another reusable kernel.
 
 The repository is a Bun workspace with `web` as the application package. Deterministic simulation code under `web/lib` is kept independent from React, Next.js, and the application/component layers by a checked source boundary.
 
@@ -29,9 +29,10 @@ The repository is a Bun workspace with `web` as the application package. Determi
 bun install --frozen-lockfile
 bun run check
 bun run dev
+bun run --filter streaming-lab-web test:browser
 ```
 
-`bun run check` is the root local and CI validation contract. It delegates to the web workspace and runs tests, TypeScript checking, deterministic asset verification, model-boundary validation, and the static production build. Mesh region assets can be deliberately regenerated from the verified detail checkpoint with `bun run --filter streaming-lab-web generate:region-assets`; normal checks never mutate them.
+`bun run check` is the root local and CI validation contract. It delegates to the web workspace and runs formatting, linting, tests, TypeScript checking, deterministic asset verification, model-boundary validation, and the static production build. Mesh region assets can be deliberately regenerated from the verified detail checkpoint with `bun run --filter streaming-lab-web generate:region-assets`; normal checks never mutate them. The browser tests use the main control of every experiment on desktop and phone.
 
 ## Deployment
 

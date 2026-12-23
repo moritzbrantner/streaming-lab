@@ -1,354 +1,216 @@
-"use client"
+"use client";
 
-import {useEffect, useMemo, useState} from "react"
-import {canonicalMeshBytes} from "@/lib/mesh-refinement"
+import { Button } from "@moritzbrantner/ui/components/stable/button";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@moritzbrantner/ui/components/stable/table";
+import { useEffect, useMemo, useState } from "react";
+
+import { canonicalMeshBytes } from "../lib/mesh-refinement";
+import {
+  type MeshRegionId,
+  type MeshRegionManifest,
+  type MeshRegionStreamingResult,
+  type Vector3,
   decodeMeshRegionPackage,
   parseMeshRegionManifest,
   parseMeshRegionPackage,
   partitionMeshRegionManifest,
   serializeMeshRegionProvenance,
   simulateMeshRegionStreaming,
-  type MeshRegionId,
-  type MeshRegionManifest,
-  type MeshRegionStreamingResult,
-  type Vector3,
-} from "@/lib/mesh-region-prioritization"
-import styles from "./mesh-region-prioritization-experiment.module.css"
+} from "../lib/mesh-region-prioritization";
+import type { MeshGeometry } from "../lib/object-asset";
+import { fetchText, fetchVerifiedBytes, sha256Hex, textSha256 } from "../lib/verified-fetch";
+import { Experiment, Readings, SelectControl, assetUrl } from "./experiment";
+import { MeshView } from "./mesh-view";
+import { NumericControl } from "./numeric-control";
+import { type PackageStatus, StatusBadge } from "./package-list";
 
-type CameraPresetId = "front" | "right" | "back" | "left" | "top" | "bottom"
-type PackageStatus = "queued" | "fetching" | "verified" | "rejected"
-
-type CameraPreset = {
-  label: string
-  position: Vector3
-}
-
+type CameraId = "front" | "right" | "back" | "left" | "top" | "bottom";
 type PackageState = {
-  status: PackageStatus
-  message: string
-  /** Browser-local wall-clock time to parse the binary package and expand its geometry; display only. */
-  decodeMs?: number
-}
+  status: PackageStatus;
+  message?: string;
+  geometry?: MeshGeometry;
+  /** Time this browser needed to parse the package and expand its geometry. */
+  decodeMs?: number;
+};
 
-const cameraPresets: Record<CameraPresetId, CameraPreset> = {
-  front: {label: "Front (+Z)", position: [0, 0, 4]},
-  right: {label: "Right (+X)", position: [4, 0, 0]},
-  back: {label: "Back (-Z)", position: [0, 0, -4]},
-  left: {label: "Left (-X)", position: [-4, 0, 0]},
-  top: {label: "Top (+Y)", position: [0, 4, 0]},
-  bottom: {label: "Bottom (-Y)", position: [0, -4, 0]},
-}
+const cameraLabels: Record<CameraId, string> = {
+  front: "Front (+Z)",
+  right: "Right (+X)",
+  back: "Back (-Z)",
+  left: "Left (-X)",
+  top: "Top (+Y)",
+  bottom: "Bottom (-Y)",
+};
+const cameraPositions: Record<CameraId, Vector3> = {
+  front: [0, 0, 4],
+  right: [4, 0, 0],
+  back: [0, 0, -4],
+  left: [-4, 0, 0],
+  top: [0, 4, 0],
+  bottom: [0, -4, 0],
+};
 
-async function sha256Hex(bytes: BufferSource) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes)
-  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
-}
-
-async function textSha256(text: string) {
-  return sha256Hex(new TextEncoder().encode(text))
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value))
-}
-
-function PreciseNumberInput({
-  label,
-  value,
-  min,
-  max,
-  step,
-  unit,
-  onCommit,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  unit: string
-  onCommit: (value: number) => void
-}) {
-  const commit = (input: HTMLInputElement) => {
-    const draft = input.value.trim()
-    if (draft === "") {
-      input.value = String(value)
-      return
-    }
-    const parsed = Number(draft)
-    if (!Number.isFinite(parsed)) {
-      input.value = String(value)
-      return
-    }
-    const next = clamp(parsed, min, max)
-    input.value = String(next)
-    onCommit(next)
-  }
-
-  return (
-    <label className={styles.numberControl}>
-      <span>{label}</span>
-      <span className={styles.numberEditor}>
-        <input
-          type="number"
-          defaultValue={value}
-          min={min}
-          max={max}
-          step={step}
-          onBlur={(event) => commit(event.currentTarget)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.currentTarget.blur()
-            }
-            if (event.key === "Escape") {
-              event.currentTarget.value = String(value)
-              event.currentTarget.blur()
-            }
-          }}
-        />
-        <small>{unit}</small>
-      </span>
-    </label>
-  )
-}
-
-function formatTime(value: number | null) {
-  return value === null ? "none" : `${value.toFixed(1)} ms`
-}
-
-function formatBytes(value: number) {
-  return `${value.toLocaleString()} B`
-}
-
-function formatPercentDelta(value: number, baseline: number) {
-  if (baseline === 0) {
-    return "n/a"
-  }
-  const percent = (value - baseline) / baseline * 100
-  return `${percent >= 0 ? "+" : ""}${percent.toFixed(1)}%`
-}
-
-function formatDecode(value: number | undefined) {
-  return value === undefined ? "—" : `${value.toFixed(3)} ms`
-}
-
-function resultRows(sourceOrder: MeshRegionStreamingResult, viewPriority: MeshRegionStreamingResult) {
-  const prioritizedById = new Map(viewPriority.deliveries.map((delivery) => [delivery.id, delivery]))
-  return sourceOrder.deliveries.map((source) => {
-    const prioritized = prioritizedById.get(source.id)
-    if (prioritized === undefined) {
-      throw new Error(`missing prioritized region ${source.id}`)
-    }
-    return {source, prioritized}
-  })
-}
-
-function statusLabel(status: PackageStatus | undefined) {
-  return status ?? "queued"
+const formatTime = (value: number | null) => (value === null ? "none" : `${value.toFixed(1)} ms`);
+const formatBytes = (value: number) => `${value.toLocaleString("en")} B`;
+function formatDifference(value: number, baseline: number) {
+  const percent = ((value - baseline) / baseline) * 100;
+  return `${percent >= 0 ? "+" : ""}${percent.toFixed(1)}%`;
 }
 
 export function MeshRegionPrioritizationExperiment() {
-  const [manifest, setManifest] = useState<MeshRegionManifest | null>(null)
-  const [assetError, setAssetError] = useState<string | null>(null)
-  const [packageStates, setPackageStates] = useState<Partial<Record<MeshRegionId, PackageState>>>({})
-  const [verificationRun, setVerificationRun] = useState(0)
-  const [cameraPresetId, setCameraPresetId] = useState<CameraPresetId>("front")
-  const [bandwidthMbps, setBandwidthMbps] = useState(8)
-  const [latencyMs, setLatencyMs] = useState(40)
-  const [budgetMs, setBudgetMs] = useState(100)
+  const [manifest, setManifest] = useState<MeshRegionManifest | null>(null);
+  const [assetError, setAssetError] = useState<string | null>(null);
+  const [states, setStates] = useState<Partial<Record<MeshRegionId, PackageState>>>({});
+  const [run, setRun] = useState(0);
+  const [camera, setCamera] = useState<CameraId>("front");
+  const [bandwidthMbps, setBandwidthMbps] = useState(8);
+  const [latencyMs, setLatencyMs] = useState(40);
+  const [budgetMs, setBudgetMs] = useState(100);
 
   useEffect(() => {
-    const controller = new AbortController()
-    let cancelled = false
-
-    const loadManifest = async () => {
-      setAssetError(null)
-      try {
-        const response = await fetch("./assets/object-regions/manifest.json", {
-          cache: "no-store",
-          signal: controller.signal,
-        })
-        if (!response.ok) {
-          throw new Error(`region manifest request failed with ${response.status}`)
+    const controller = new AbortController();
+    fetchText(assetUrl("object-regions/manifest.json"), controller.signal)
+      .then((text) => setManifest(parseMeshRegionManifest(text)))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setAssetError(error instanceof Error ? error.message : String(error));
         }
-        const nextManifest = parseMeshRegionManifest(await response.text())
-        if (!cancelled) {
-          setManifest(nextManifest)
-        }
-      } catch (caught) {
-        if (!controller.signal.aborted && !cancelled) {
-          setAssetError(caught instanceof Error ? caught.message : "mesh region manifest failed")
-        }
-      }
-    }
+      });
+    return () => controller.abort();
+  }, []);
 
-    void loadManifest()
-    return () => {
-      cancelled = true
-      controller.abort()
-    }
-  }, [])
-
-  const camera = cameraPresets[cameraPresetId]
+  const cameraPosition = cameraPositions[camera];
   const partition = useMemo(
-    () => manifest === null ? null : partitionMeshRegionManifest(manifest),
+    () => (manifest === null ? null : partitionMeshRegionManifest(manifest)),
     [manifest],
-  )
+  );
   const comparison = useMemo(() => {
-    if (partition === null) {
-      return null
-    }
-    const common = {
-      partition,
-      cameraPosition: camera.position,
-      bandwidthMbps,
-      latencyMs,
-      budgetMs,
-    }
-    const sourceOrder = simulateMeshRegionStreaming({...common, strategy: "source-order"})
-    const viewPriority = simulateMeshRegionStreaming({...common, strategy: "view-priority"})
-    return {sourceOrder, viewPriority, rows: resultRows(sourceOrder, viewPriority)}
-  }, [partition, camera, bandwidthMbps, latencyMs, budgetMs])
+    if (partition === null) return null;
+    const common = { partition, cameraPosition, bandwidthMbps, latencyMs, budgetMs };
+    return {
+      sourceOrder: simulateMeshRegionStreaming({ ...common, strategy: "source-order" }),
+      viewPriority: simulateMeshRegionStreaming({ ...common, strategy: "view-priority" }),
+    };
+  }, [partition, cameraPosition, bandwidthMbps, latencyMs, budgetMs]);
 
-  const verificationOrder = useMemo(() => {
-    if (partition === null) {
-      return []
-    }
-    return simulateMeshRegionStreaming({
-      partition,
-      cameraPosition: camera.position,
-      bandwidthMbps: 1,
-      latencyMs: 0,
-      budgetMs: 0,
-      strategy: "view-priority",
-    }).deliveries.map((delivery) => delivery.id)
-  }, [partition, camera])
+  // The real files load in priority order, which depends only on the camera.
+  const loadOrder = useMemo(
+    () =>
+      partition === null
+        ? []
+        : simulateMeshRegionStreaming({
+            partition,
+            cameraPosition,
+            bandwidthMbps: 1,
+            latencyMs: 0,
+            budgetMs: 0,
+            strategy: "view-priority",
+          }).deliveries.map((delivery) => delivery.id),
+    [partition, cameraPosition],
+  );
 
   useEffect(() => {
-    if (manifest === null || verificationOrder.length === 0) {
-      return
-    }
+    if (manifest === null) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setStates({});
 
-    const controller = new AbortController()
-    let cancelled = false
-    const initialStates: Partial<Record<MeshRegionId, PackageState>> = {}
-    for (const entry of manifest.regions) {
-      initialStates[entry.id] = {status: "queued", message: "waiting for verification"}
-    }
-    setPackageStates(initialStates)
-
-    const updatePackage = (id: MeshRegionId, state: PackageState) => {
-      if (!cancelled) {
-        setPackageStates((current) => ({...current, [id]: state}))
+    const load = async (id: MeshRegionId): Promise<PackageState> => {
+      const entry = manifest.regions.find((region) => region.id === id);
+      if (entry === undefined) throw new Error("region is missing from the manifest");
+      const bytes = await fetchVerifiedBytes(
+        assetUrl(`object-regions/${entry.file}`),
+        entry,
+        signal,
+      );
+      const decodeStart = performance.now();
+      const regionPackage = parseMeshRegionPackage(bytes);
+      const geometry = decodeMeshRegionPackage(regionPackage);
+      const decodeMs = performance.now() - decodeStart;
+      if (
+        regionPackage.region !== entry.id ||
+        regionPackage.sourceGeometrySha256 !== manifest.sourceGeometrySha256 ||
+        regionPackage.firstTriangle !== entry.firstTriangle ||
+        regionPackage.sourceTriangleIndexes.length !== entry.triangleCount ||
+        regionPackage.sourceVertexIndexes.length !== entry.vertexCount
+      ) {
+        throw new Error("package provenance does not match the manifest");
       }
-    }
-
-    const verifyPackages = async () => {
-      for (const id of verificationOrder) {
-        const entry = manifest.regions.find((region) => region.id === id)
-        if (entry === undefined) {
-          updatePackage(id, {status: "rejected", message: "region is missing from manifest"})
-          continue
-        }
-
-        updatePackage(id, {status: "fetching", message: "downloaded bytes are not usable yet"})
-        try {
-          const response = await fetch(`./assets/object-regions/${entry.file}`, {
-            cache: "no-store",
-            signal: controller.signal,
-          })
-          if (!response.ok) {
-            throw new Error(`request failed with ${response.status}`)
-          }
-          const bytes = await response.arrayBuffer()
-          if (bytes.byteLength !== entry.byteLength) {
-            throw new Error(`byte length mismatch: expected ${entry.byteLength}, got ${bytes.byteLength}`)
-          }
-          if (await sha256Hex(bytes) !== entry.sha256) {
-            throw new Error("package SHA-256 mismatch")
-          }
-
-          const decodeStart = performance.now()
-          const regionPackage = parseMeshRegionPackage(new Uint8Array(bytes))
-          const geometry = decodeMeshRegionPackage(regionPackage)
-          const decodeMs = performance.now() - decodeStart
-          if (
-            regionPackage.region !== entry.id ||
-            regionPackage.sourceGeometrySha256 !== manifest.sourceGeometrySha256 ||
-            regionPackage.firstTriangle !== entry.firstTriangle ||
-            regionPackage.sourceTriangleIndexes.length !== entry.triangleCount ||
-            regionPackage.sourceVertexIndexes.length !== entry.vertexCount
-          ) {
-            throw new Error("package provenance does not match the manifest")
-          }
-
-          if (await textSha256(serializeMeshRegionProvenance(regionPackage)) !== entry.provenanceSha256) {
-            throw new Error("package source provenance fingerprint mismatch")
-          }
-
-          if (await sha256Hex(canonicalMeshBytes(geometry)) !== entry.geometrySha256) {
-            throw new Error("region geometry fingerprint mismatch")
-          }
-
-          updatePackage(id, {
-            status: "verified",
-            message: `${entry.triangleCount} triangles promoted after byte, hash, provenance, and geometry checks`,
-            decodeMs,
-          })
-        } catch (caught) {
-          if (controller.signal.aborted) {
-            return
-          }
-          updatePackage(id, {
-            status: "rejected",
-            message: caught instanceof Error ? caught.message : "package verification failed",
-          })
-        }
+      if (
+        (await textSha256(serializeMeshRegionProvenance(regionPackage))) !== entry.provenanceSha256
+      ) {
+        throw new Error("package source provenance fingerprint mismatch");
       }
-    }
+      if ((await sha256Hex(canonicalMeshBytes(geometry))) !== entry.geometrySha256) {
+        throw new Error("region geometry fingerprint mismatch");
+      }
+      return { status: "verified", geometry, decodeMs };
+    };
 
-    void verifyPackages()
-    return () => {
-      cancelled = true
-      controller.abort()
-    }
-  }, [manifest, verificationOrder, verificationRun])
+    void (async () => {
+      for (const id of loadOrder) {
+        if (signal.aborted) return;
+        setStates((current) => ({ ...current, [id]: { status: "fetching" } }));
+        const state = await load(id).catch((error: unknown): PackageState => ({
+          status: "rejected",
+          message: error instanceof Error ? error.message : String(error),
+        }));
+        if (signal.aborted) return;
+        setStates((current) => ({ ...current, [id]: state }));
+      }
+    })();
+    return () => controller.abort();
+  }, [manifest, loadOrder, run]);
 
-  const decodedStates = Object.values(packageStates).filter((state) => state.decodeMs !== undefined)
-  const totalDecodeMs = decodedStates.reduce((total, state) => total + (state.decodeMs ?? 0), 0)
-  const verifiedTriangles = manifest?.regions.reduce(
-    (total, entry) => total + (packageStates[entry.id]?.status === "verified" ? entry.triangleCount : 0),
-    0,
-  ) ?? 0
+  const viewFacing = useMemo(
+    () =>
+      new Set(
+        comparison?.viewPriority.deliveries.flatMap((item) => (item.viewFacing ? [item.id] : [])),
+      ),
+    [comparison],
+  );
+  const parts = useMemo(
+    () =>
+      manifest?.regions.flatMap(({ id, geometrySha256 }) => {
+        const geometry = states[id]?.geometry;
+        return geometry
+          ? [
+              {
+                id: geometrySha256,
+                geometry,
+                tone: viewFacing.has(id) ? ("primary" as const) : ("muted" as const),
+              },
+            ]
+          : [];
+      }) ?? [],
+    [manifest, states, viewFacing],
+  );
+  const verifiedTriangles =
+    manifest?.regions.reduce(
+      (total, entry) => total + (states[entry.id]?.status === "verified" ? entry.triangleCount : 0),
+      0,
+    ) ?? 0;
+  const decodeTimes = Object.values(states).flatMap((state) => state.decodeMs ?? []);
 
   return (
-    <section className="experiment" id="mesh-regions-3d">
-      <header className="experiment-header">
-        <div className="experiment-number">10</div>
-        <div>
-          <h2>Verified, view-prioritized mesh regions</h2>
-          <p>
-            Fetch six independently addressable packages from the verified detail mesh. View priority changes delivery
-            order, while each region becomes usable only after its bytes, SHA-256, source provenance, and local geometry
-            fingerprint match the manifest.
-          </p>
-        </div>
-      </header>
-      <div className="experiment-body">
-        <div className="controls">
-          <label className={styles.selectControl}>
-            <span>Camera position</span>
-            <select
-              value={cameraPresetId}
-              onChange={(event) => setCameraPresetId(event.target.value as CameraPresetId)}
-            >
-              {Object.entries(cameraPresets).map(([id, preset]) => (
-                <option value={id} key={id}>{preset.label}</option>
-              ))}
-            </select>
-          </label>
-          <PreciseNumberInput
+    <Experiment
+      id="mesh-regions-3d"
+      controls={
+        <>
+          <SelectControl
+            label="Camera"
+            value={camera}
+            options={cameraLabels}
+            onChange={setCamera}
+          />
+          <NumericControl
             label="Bandwidth"
             value={bandwidthMbps}
             min={0.1}
@@ -357,186 +219,151 @@ export function MeshRegionPrioritizationExperiment() {
             unit="Mbps"
             onCommit={setBandwidthMbps}
           />
-          <PreciseNumberInput
-            label="Per-region latency"
+          <NumericControl
+            label="Latency per region"
             value={latencyMs}
             min={0}
             max={500}
-            step={1}
             unit="ms"
             onCommit={setLatencyMs}
           />
-          <PreciseNumberInput
-            label="Observation budget"
+          <NumericControl
+            label="Time budget"
             value={budgetMs}
             min={0}
             max={5000}
-            step={1}
             unit="ms"
             onCommit={setBudgetMs}
           />
-          <button
-            className={styles.replayButton}
-            type="button"
+          <Button
+            variant="outline"
             disabled={manifest === null}
-            onClick={() => setVerificationRun((value) => value + 1)}
+            onClick={() => setRun((value) => value + 1)}
           >
-            Replay package verification
-          </button>
-          {partition !== null && (
-            <div className={styles.payloadNote}>
-              <p>
-                Raw regional geometry: {formatBytes(partition.regionGeometryBytes)} vs. {formatBytes(partition.monolithicGeometryBytes)}
-                {" "}({formatPercentDelta(partition.regionGeometryBytes, partition.monolithicGeometryBytes)} from shared
-                {" "}boundary vertices).
-              </p>
-              <p>
-                Independent packages: {formatBytes(partition.regionPackageBytes)} vs. {formatBytes(partition.monolithicPackageBytes)}
-                {" "}for the whole mesh as one package in the same codec
-                {" "}({formatPercentDelta(partition.regionPackageBytes, partition.monolithicPackageBytes)} split overhead:
-                {" "}duplicated vertices, per-package headers, and provenance).
-              </p>
-              <p>
-                Shipped monolithic glTF: {formatBytes(partition.monolithicSourceBytes)}; the varint region packages are
-                {" "}{formatPercentDelta(partition.regionPackageBytes, partition.monolithicSourceBytes)} against it because
-                {" "}the glTF stores base64 float32 geometry inside JSON.
-              </p>
-              <p>
-                Browser-local decode (parse + geometry expansion, excluding fetch and hashing):
-                {" "}{decodedStates.length === 0 ? "not measured yet" : `${totalDecodeMs.toFixed(3)} ms across ${decodedStates.length} packages`}.
-              </p>
-            </div>
-          )}
-        </div>
-        <div className="visual-panel">
-          {comparison === null && assetError === null && (
-            <p className={styles.status} aria-live="polite">Loading verified region manifest…</p>
-          )}
-          {assetError !== null && <p className={styles.error} role="alert">{assetError}</p>}
-          {comparison !== null && manifest !== null && (
-            <>
-              <div className={styles.orderGrid}>
-                <div>
-                  <h3>Source order</h3>
-                  <ol className={styles.orderList}>
-                    {comparison.sourceOrder.deliveries.map((delivery) => (
-                      <li className={delivery.viewFacing ? styles.viewFacing : undefined} key={delivery.id}>
-                        <strong>{delivery.id}</strong>
-                        <span>{delivery.packageBytes} B · {delivery.completedAtMs.toFixed(1)} ms</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-                <div>
-                  <h3>View priority + verification</h3>
-                  <ol className={styles.orderList}>
-                    {comparison.viewPriority.deliveries.map((delivery) => (
-                      <li className={delivery.viewFacing ? styles.viewFacing : undefined} key={delivery.id}>
-                        <strong>{delivery.id}</strong>
-                        <span>
-                          {delivery.packageBytes} B · {delivery.completedAtMs.toFixed(1)} ms · {statusLabel(packageStates[delivery.id]?.status)}
+            Load again
+          </Button>
+        </>
+      }
+      note="Arrival times come from a deterministic network model that uses the real file sizes. Loading, checking and decoding the files is real work in this browser. No region depends on another, so one rejected file does not stop the rest."
+    >
+      {assetError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {assetError}
+        </p>
+      ) : null}
+      {comparison && manifest && partition ? (
+        <>
+          <div className="grid gap-5 md:grid-cols-2">
+            <MeshView
+              label={`Mesh seen from ${cameraLabels[camera]}`}
+              parts={parts}
+              from={cameraPosition}
+              empty="Waiting for the first region"
+            >
+              {verifiedTriangles} of {manifest.sourceTriangles} triangles verified
+            </MeshView>
+            <Table className="tabular-nums">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Modeled arrival</TableHead>
+                  <TableHead>File order</TableHead>
+                  <TableHead>View first</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(
+                  [
+                    ["First visible region", (item) => formatTime(item.firstVisibleMs)],
+                    [
+                      `Visible triangles after ${budgetMs} ms`,
+                      (item) => `${item.visibleTrianglesWithinBudget} of ${item.visibleTriangles}`,
+                    ],
+                    ["All regions", (item) => formatTime(item.completeMs)],
+                    ["Bytes", (item) => formatBytes(item.payloadBytes)],
+                  ] satisfies [string, (item: MeshRegionStreamingResult) => string][]
+                ).map(([label, format]) => (
+                  <TableRow key={label}>
+                    <TableHead scope="row" className="whitespace-normal">
+                      {label}
+                    </TableHead>
+                    <TableCell>{format(comparison.sourceOrder)}</TableCell>
+                    <TableCell>{format(comparison.viewPriority)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <Table className="tabular-nums">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Region</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>Faces camera</TableHead>
+                <TableHead>File order</TableHead>
+                <TableHead>View first</TableHead>
+                <TableHead>File</TableHead>
+                <TableHead>Raw geometry</TableHead>
+                <TableHead>Decode here</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {comparison.viewPriority.deliveries.map((item) => {
+                const source = comparison.sourceOrder.deliveries.find(({ id }) => id === item.id);
+                const state = states[item.id];
+                return (
+                  <TableRow key={item.id} data-region={item.id}>
+                    <TableHead scope="row">{item.id}</TableHead>
+                    <TableCell>
+                      <StatusBadge status={state?.status ?? "queued"} />
+                      {state?.message ? (
+                        <span role="alert" className="block text-xs text-destructive">
+                          {state.message}
                         </span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </div>
-
-              <div className={styles.summaryWrap}>
-                <table className={styles.summaryTable}>
-                  <thead>
-                    <tr>
-                      <th>Outcome</th>
-                      <th>Source order</th>
-                      <th>View priority</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>First view-facing package</td>
-                      <td>{formatTime(comparison.sourceOrder.firstVisibleMs)}</td>
-                      <td>{formatTime(comparison.viewPriority.firstVisibleMs)}</td>
-                    </tr>
-                    <tr>
-                      <td>View-facing triangles by {budgetMs.toFixed(0)} ms</td>
-                      <td>{comparison.sourceOrder.visibleTrianglesWithinBudget} / {comparison.sourceOrder.visibleTriangles}</td>
-                      <td>{comparison.viewPriority.visibleTrianglesWithinBudget} / {comparison.viewPriority.visibleTriangles}</td>
-                    </tr>
-                    <tr>
-                      <td>All region packages modeled complete</td>
-                      <td>{formatTime(comparison.sourceOrder.completeMs)}</td>
-                      <td>{formatTime(comparison.viewPriority.completeMs)}</td>
-                    </tr>
-                    <tr>
-                      <td>Total independent package bytes</td>
-                      <td>{formatBytes(comparison.sourceOrder.payloadBytes)}</td>
-                      <td>{formatBytes(comparison.viewPriority.payloadBytes)}</td>
-                    </tr>
-                    <tr>
-                      <td>Actually verified/promoted triangles</td>
-                      <td colSpan={2}>{verifiedTriangles} / {manifest.sourceTriangles}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className={styles.regionTableWrap}>
-                <table className={styles.regionTable}>
-                  <thead>
-                    <tr>
-                      <th>Region</th>
-                      <th>Package</th>
-                      <th>Raw geometry</th>
-                      <th>Local decode</th>
-                      <th>Verification</th>
-                      <th>Facing camera</th>
-                      <th>Source rank</th>
-                      <th>Priority rank</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparison.rows.map(({source, prioritized}) => {
-                      const entry = manifest.regions.find((region) => region.id === source.id)
-                      const state = packageStates[source.id]
-                      return (
-                        <tr className={source.viewFacing ? styles.viewFacingRow : undefined} key={source.id}>
-                          <td>{source.id}</td>
-                          <td>{entry === undefined ? "missing" : formatBytes(entry.byteLength)}</td>
-                          <td>{formatBytes(source.geometryBytes)}</td>
-                          <td>{formatDecode(state?.decodeMs)}</td>
-                          <td
-                            className={`${styles.verificationCell} ${
-                              state?.status === "verified"
-                                ? styles.verified
-                                : state?.status === "rejected"
-                                  ? styles.rejected
-                                  : ""
-                            }`}
-                          >
-                            <span>{statusLabel(state?.status)}</span>
-                            {state?.status === "rejected" && (
-                              <small className={styles.verificationMessage} role="alert">{state.message}</small>
-                            )}
-                          </td>
-                          <td>{source.viewFacing ? "yes" : "no"}</td>
-                          <td>{source.order}</td>
-                          <td>{prioritized.order}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p className="explanation">
-                The timing table is still a deterministic network model, but its payload sizes now come from the real
-                committed region files. Package verification above is real browser work against those same files. Failed
-                regions are rejected independently; later packages can still verify because no region depends on another
-                region&apos;s geometry.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-    </section>
-  )
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{item.viewFacing ? "yes" : "no"}</TableCell>
+                    <TableCell>
+                      {source?.order}. {formatTime(source?.completedAtMs ?? null)}
+                    </TableCell>
+                    <TableCell>
+                      {item.order}. {formatTime(item.completedAtMs)}
+                    </TableCell>
+                    <TableCell>{formatBytes(item.packageBytes)}</TableCell>
+                    <TableCell>{formatBytes(item.geometryBytes)}</TableCell>
+                    <TableCell>
+                      {state?.decodeMs === undefined ? "" : `${state.decodeMs.toFixed(3)} ms`}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          <Readings
+            items={[
+              [
+                "Raw geometry, split and whole",
+                `${formatBytes(partition.regionGeometryBytes)}, ${formatBytes(partition.monolithicGeometryBytes)} (${formatDifference(partition.regionGeometryBytes, partition.monolithicGeometryBytes)})`,
+              ],
+              [
+                "Files, split and whole",
+                `${formatBytes(partition.regionPackageBytes)}, ${formatBytes(partition.monolithicPackageBytes)} (${formatDifference(partition.regionPackageBytes, partition.monolithicPackageBytes)})`,
+              ],
+              [
+                "Split files against the glTF",
+                `${formatBytes(partition.monolithicSourceBytes)} (${formatDifference(partition.regionPackageBytes, partition.monolithicSourceBytes)})`,
+              ],
+              [
+                "Decoding all files here",
+                decodeTimes.length === 0
+                  ? "not measured yet"
+                  : `${decodeTimes.reduce((sum, value) => sum + value, 0).toFixed(3)} ms for ${decodeTimes.length} files`,
+              ],
+            ]}
+          />
+        </>
+      ) : assetError ? null : (
+        <p className="text-sm text-muted-foreground">Loading the manifest</p>
+      )}
+    </Experiment>
+  );
 }

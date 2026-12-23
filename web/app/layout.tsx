@@ -1,16 +1,23 @@
-import type { Metadata } from "next"
-import type { ReactNode } from "react"
-import "./globals.css"
+import { showcaseThemeScript } from "@moritzbrantner/ui/server";
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+
+import { LabShell } from "../components/lab-shell";
+import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Streaming Lab",
-  description: "Interactive experiments for buffering, backpressure, unreliable networks, and adaptive media streaming.",
-}
+  title: { default: "Streaming Lab", template: "%s | Streaming Lab" },
+};
 
-export default function RootLayout({children}: Readonly<{children: ReactNode}>) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: showcaseThemeScript }} />
+      </head>
+      <body>
+        <LabShell>{children}</LabShell>
+      </body>
     </html>
-  )
+  );
 }
