@@ -72,6 +72,7 @@ function Results({ workload }: { workload: Workload }) {
       id: "variant",
       header: "Variant",
       accessor: (row) => workload.variants.find(({ id }) => id === row.variant)?.label,
+      cellClassName: "whitespace-nowrap",
     },
     ...(sizeIsUseful ? [] : [count("size", workload.size.label, (row) => row.size)]),
     ...quantities.map(({ id, label, unit }) =>
