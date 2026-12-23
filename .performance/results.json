@@ -1,0 +1,450 @@
+[
+  {
+    "id": "mesh",
+    "seed": 24301,
+    "results": [
+      {
+        "variant": "plain-json",
+        "size": 128,
+        "counts": {
+          "triangles": 128,
+          "bytes_sent": 2688
+        }
+      },
+      {
+        "variant": "plain-json",
+        "size": 512,
+        "counts": {
+          "triangles": 512,
+          "bytes_sent": 9090
+        }
+      },
+      {
+        "variant": "plain-json",
+        "size": 1152,
+        "counts": {
+          "triangles": 1152,
+          "bytes_sent": 19587
+        }
+      },
+      {
+        "variant": "plain-json",
+        "size": 2048,
+        "counts": {
+          "triangles": 2048,
+          "bytes_sent": 34181
+        }
+      },
+      {
+        "variant": "plain-json",
+        "size": 4608,
+        "counts": {
+          "triangles": 4608,
+          "bytes_sent": 75653
+        }
+      },
+      {
+        "variant": "compressed-json",
+        "size": 128,
+        "counts": {
+          "triangles": 128,
+          "bytes_sent": 1998
+        }
+      },
+      {
+        "variant": "compressed-json",
+        "size": 512,
+        "counts": {
+          "triangles": 512,
+          "bytes_sent": 6076
+        }
+      },
+      {
+        "variant": "compressed-json",
+        "size": 1152,
+        "counts": {
+          "triangles": 1152,
+          "bytes_sent": 12637
+        }
+      },
+      {
+        "variant": "compressed-json",
+        "size": 2048,
+        "counts": {
+          "triangles": 2048,
+          "bytes_sent": 21699
+        }
+      },
+      {
+        "variant": "compressed-json",
+        "size": 4608,
+        "counts": {
+          "triangles": 4608,
+          "bytes_sent": 47171
+        }
+      },
+      {
+        "variant": "one-binary-file",
+        "size": 128,
+        "counts": {
+          "triangles": 128,
+          "bytes_sent": 1447
+        }
+      },
+      {
+        "variant": "one-binary-file",
+        "size": 512,
+        "counts": {
+          "triangles": 512,
+          "bytes_sent": 5099
+        }
+      },
+      {
+        "variant": "one-binary-file",
+        "size": 1152,
+        "counts": {
+          "triangles": 1152,
+          "bytes_sent": 10993
+        }
+      },
+      {
+        "variant": "one-binary-file",
+        "size": 2048,
+        "counts": {
+          "triangles": 2048,
+          "bytes_sent": 19149
+        }
+      },
+      {
+        "variant": "one-binary-file",
+        "size": 4608,
+        "counts": {
+          "triangles": 4608,
+          "bytes_sent": 42125
+        }
+      },
+      {
+        "variant": "binary-regions",
+        "size": 128,
+        "counts": {
+          "triangles": 128,
+          "bytes_sent": 3271
+        }
+      },
+      {
+        "variant": "binary-regions",
+        "size": 512,
+        "counts": {
+          "triangles": 512,
+          "bytes_sent": 11179
+        }
+      },
+      {
+        "variant": "binary-regions",
+        "size": 1152,
+        "counts": {
+          "triangles": 1152,
+          "bytes_sent": 24106
+        }
+      },
+      {
+        "variant": "binary-regions",
+        "size": 2048,
+        "counts": {
+          "triangles": 2048,
+          "bytes_sent": 42495
+        }
+      },
+      {
+        "variant": "binary-regions",
+        "size": 4608,
+        "counts": {
+          "triangles": 4608,
+          "bytes_sent": 93571
+        }
+      }
+    ]
+  },
+  {
+    "id": "walk",
+    "seed": 24302,
+    "results": [
+      {
+        "variant": "distance-restart",
+        "size": 16,
+        "counts": {
+          "chunks_finished": 60,
+          "chunks_requested": 683,
+          "wasted_ms": 302
+        }
+      },
+      {
+        "variant": "distance-restart",
+        "size": 32,
+        "counts": {
+          "chunks_finished": 63,
+          "chunks_requested": 1413,
+          "wasted_ms": 627
+        }
+      },
+      {
+        "variant": "distance-restart",
+        "size": 64,
+        "counts": {
+          "chunks_finished": 93,
+          "chunks_requested": 2922,
+          "wasted_ms": 1271
+        }
+      },
+      {
+        "variant": "distance-restart",
+        "size": 128,
+        "counts": {
+          "chunks_finished": 143,
+          "chunks_requested": 5913,
+          "wasted_ms": 2570
+        }
+      },
+      {
+        "variant": "distance-restart",
+        "size": 256,
+        "counts": {
+          "chunks_finished": 235,
+          "chunks_requested": 12036,
+          "wasted_ms": 5132
+        }
+      },
+      {
+        "variant": "distance-retain",
+        "size": 16,
+        "counts": {
+          "chunks_finished": 69,
+          "chunks_requested": 356,
+          "wasted_ms": 120
+        }
+      },
+      {
+        "variant": "distance-retain",
+        "size": 32,
+        "counts": {
+          "chunks_finished": 81,
+          "chunks_requested": 696,
+          "wasted_ms": 232
+        }
+      },
+      {
+        "variant": "distance-retain",
+        "size": 64,
+        "counts": {
+          "chunks_finished": 136,
+          "chunks_requested": 1412,
+          "wasted_ms": 415
+        }
+      },
+      {
+        "variant": "distance-retain",
+        "size": 128,
+        "counts": {
+          "chunks_finished": 234,
+          "chunks_requested": 2833,
+          "wasted_ms": 847
+        }
+      },
+      {
+        "variant": "distance-retain",
+        "size": 256,
+        "counts": {
+          "chunks_finished": 403,
+          "chunks_requested": 5762,
+          "wasted_ms": 1929
+        }
+      },
+      {
+        "variant": "view-retain",
+        "size": 16,
+        "counts": {
+          "chunks_finished": 73,
+          "chunks_requested": 356,
+          "wasted_ms": 0
+        }
+      },
+      {
+        "variant": "view-retain",
+        "size": 32,
+        "counts": {
+          "chunks_finished": 89,
+          "chunks_requested": 692,
+          "wasted_ms": 32
+        }
+      },
+      {
+        "variant": "view-retain",
+        "size": 64,
+        "counts": {
+          "chunks_finished": 153,
+          "chunks_requested": 1403,
+          "wasted_ms": 68
+        }
+      },
+      {
+        "variant": "view-retain",
+        "size": 128,
+        "counts": {
+          "chunks_finished": 271,
+          "chunks_requested": 2804,
+          "wasted_ms": 249
+        }
+      },
+      {
+        "variant": "view-retain",
+        "size": 256,
+        "counts": {
+          "chunks_finished": 492,
+          "chunks_requested": 5727,
+          "wasted_ms": 310
+        }
+      }
+    ]
+  },
+  {
+    "id": "coarse-first",
+    "seed": 24303,
+    "results": [
+      {
+        "variant": "direct",
+        "size": 16,
+        "counts": {
+          "near_field_moves": 2,
+          "generated_ms": 1537,
+          "peak_retained_bytes": 5291485
+        }
+      },
+      {
+        "variant": "direct",
+        "size": 32,
+        "counts": {
+          "near_field_moves": 2,
+          "generated_ms": 2641,
+          "peak_retained_bytes": 8421978
+        }
+      },
+      {
+        "variant": "direct",
+        "size": 64,
+        "counts": {
+          "near_field_moves": 3,
+          "generated_ms": 4878,
+          "peak_retained_bytes": 14713071
+        }
+      },
+      {
+        "variant": "direct",
+        "size": 128,
+        "counts": {
+          "near_field_moves": 12,
+          "generated_ms": 9340,
+          "peak_retained_bytes": 27624875
+        }
+      },
+      {
+        "variant": "direct",
+        "size": 256,
+        "counts": {
+          "near_field_moves": 22,
+          "generated_ms": 18277,
+          "peak_retained_bytes": 53487544
+        }
+      },
+      {
+        "variant": "dependent-refinements",
+        "size": 16,
+        "counts": {
+          "near_field_moves": 14,
+          "generated_ms": 1525,
+          "peak_retained_bytes": 6108448
+        }
+      },
+      {
+        "variant": "dependent-refinements",
+        "size": 32,
+        "counts": {
+          "near_field_moves": 26,
+          "generated_ms": 2633,
+          "peak_retained_bytes": 10132273
+        }
+      },
+      {
+        "variant": "dependent-refinements",
+        "size": 64,
+        "counts": {
+          "near_field_moves": 51,
+          "generated_ms": 4873,
+          "peak_retained_bytes": 17816095
+        }
+      },
+      {
+        "variant": "dependent-refinements",
+        "size": 128,
+        "counts": {
+          "near_field_moves": 100,
+          "generated_ms": 9140,
+          "peak_retained_bytes": 32668988
+        }
+      },
+      {
+        "variant": "dependent-refinements",
+        "size": 256,
+        "counts": {
+          "near_field_moves": 199,
+          "generated_ms": 17676,
+          "peak_retained_bytes": 62339328
+        }
+      },
+      {
+        "variant": "independent-checkpoints",
+        "size": 16,
+        "counts": {
+          "near_field_moves": 2,
+          "generated_ms": 1748,
+          "peak_retained_bytes": 5477494
+        }
+      },
+      {
+        "variant": "independent-checkpoints",
+        "size": 32,
+        "counts": {
+          "near_field_moves": 2,
+          "generated_ms": 2847,
+          "peak_retained_bytes": 8361792
+        }
+      },
+      {
+        "variant": "independent-checkpoints",
+        "size": 64,
+        "counts": {
+          "near_field_moves": 2,
+          "generated_ms": 5079,
+          "peak_retained_bytes": 14258737
+        }
+      },
+      {
+        "variant": "independent-checkpoints",
+        "size": 128,
+        "counts": {
+          "near_field_moves": 4,
+          "generated_ms": 9549,
+          "peak_retained_bytes": 26029039
+        }
+      },
+      {
+        "variant": "independent-checkpoints",
+        "size": 256,
+        "counts": {
+          "near_field_moves": 10,
+          "generated_ms": 18450,
+          "peak_retained_bytes": 49835636
+        }
+      }
+    ]
+  }
+]

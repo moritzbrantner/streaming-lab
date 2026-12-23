@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 2,
+  "suite": "streaming-lab/streaming-cost",
+  "description": "Deterministic cost of the streaming models. Every value is a count, a size or simulated time and must equal the committed results exactly.",
+  "scenarios": [
+    {
+      "id": "mesh",
+      "kind": "scaling",
+      "description": "Seeded terrain of 128 to 4,608 triangles in four file formats.",
+      "dimensions": {
+        "triangles": "128+512+1152+2048+4608",
+        "variants": "plain-json+compressed-json+one-binary-file+binary-regions",
+        "seed": 24301
+      },
+      "correctnessEvidence": [
+        "property tests rebuild every bit from the plain and the compressed refinement",
+        "property tests find every triangle once in the regions"
+      ],
+      "metrics": [
+        {
+          "name": "triangles",
+          "unit": "triangles",
+          "direction": "higher",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "bytes_sent",
+          "unit": "bytes",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "kind": "scaling",
+      "description": "Seeded walk of 16 to 256 single moves with one worker and 35 ms per move.",
+      "dimensions": {
+        "moves": "16+32+64+128+256",
+        "variants": "distance-restart+distance-retain+view-retain",
+        "seed": 24302
+      },
+      "correctnessEvidence": [
+        "the scheduler equals an independent simulation of every millisecond",
+        "every requested chunk is finished, cancelled or wasted"
+      ],
+      "metrics": [
+        {
+          "name": "chunks_finished",
+          "unit": "chunks",
+          "direction": "higher",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "chunks_requested",
+          "unit": "chunks",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "wasted_ms",
+          "unit": "simulated ms",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    },
+    {
+      "id": "coarse-first",
+      "kind": "scaling",
+      "description": "Seeded walk of 16 to 256 moves with 70 ms per move and a jump of ten chunks at every eighth move.",
+      "dimensions": {
+        "moves": "16+32+64+128+256",
+        "variants": "direct+dependent-refinements+independent-checkpoints",
+        "seed": 24303
+      },
+      "correctnessEvidence": [
+        "standing still produces the same detail at a price known from the chunk costs",
+        "without jumps, separate versions equal full detail at once"
+      ],
+      "metrics": [
+        {
+          "name": "near_field_moves",
+          "unit": "moves",
+          "direction": "higher",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "generated_ms",
+          "unit": "simulated ms",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        },
+        {
+          "name": "peak_retained_bytes",
+          "unit": "bytes",
+          "direction": "lower",
+          "signal": "operation-count",
+          "blocking": true
+        }
+      ]
+    }
+  ]
+}

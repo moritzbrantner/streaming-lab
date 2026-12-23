@@ -80,6 +80,8 @@ export function simulateObjectStreaming({
   }
 
   const random = seededRandom(seed);
+  // A generator of its own, so that switching retries on leaves the first attempts alone.
+  const retryRandom = seededRandom(~seed);
   const lossProbability = lossPercent / 100;
   const lods: ObjectLodDelivery[] = [];
   let elapsedMs = 0;
@@ -95,11 +97,12 @@ export function simulateObjectStreaming({
     const firstAttemptLostIndexes = sizes.flatMap((_, index) =>
       random() < lossProbability ? [index] : [],
     );
+    const retryLost = sizes.map(() => retryRandom() < lossProbability);
     const retryBytes = retry
       ? firstAttemptLostIndexes.reduce((total, index) => total + sizes[index], 0)
       : 0;
     const remainingLostIndexes = retry
-      ? firstAttemptLostIndexes.filter(() => random() < lossProbability)
+      ? firstAttemptLostIndexes.filter((index) => retryLost[index])
       : firstAttemptLostIndexes;
 
     elapsedMs += latencyMs + serializationMs(stagePayloadBytes, bandwidthMbps);

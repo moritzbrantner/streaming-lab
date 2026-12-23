@@ -157,6 +157,9 @@ export function simulateNetwork({
   for (let index = 0; index < packetCount; index += 1) {
     const firstLost = random() < lossPercent / 100;
     const firstLatency = baseLatencyMs + random() * jitterMs;
+    // Drawn for every packet, so that a retry or another loss rate leaves the other packets alone.
+    const retryLost = random() < lossPercent / 100;
+    const retryLatency = baseLatencyMs + random() * jitterMs;
 
     if (!firstLost) {
       packets.push({ index, status: "delivered", latencyMs: firstLatency });
@@ -168,8 +171,6 @@ export function simulateNetwork({
       continue;
     }
 
-    const retryLost = random() < lossPercent / 100;
-    const retryLatency = baseLatencyMs + random() * jitterMs;
     packets.push(
       retryLost
         ? { index, status: "lost", latencyMs: null }

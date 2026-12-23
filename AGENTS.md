@@ -20,6 +20,10 @@ Streaming Lab is a browser-first collection of deterministic, inspectable stream
 
 Run `bun run check` as the repository-owned completion gate after narrower affected tests, and `bun run --filter streaming-lab-web test:browser` for changes that a visitor can see.
 
+Property tests in `web/test/properties/` use a fixed seed. `web/test/journeys/` holds a state machine of the site, from which Playwright journeys are planned. Write its expectations by hand; it must not import from the site.
+
+`web/lib/workloads.ts` defines the deterministic cost workloads and `.performance/results.json` holds their committed counts, which `bun run check` compares exactly. The costs page charts that file. After an intended change, run `bun run --filter streaming-lab-web performance update` and explain the difference in the pull request. Never add a wall-clock time to the results.
+
 ## Website
 
 `web/` uses the stack shared by all labs: Next.js static export, React, TypeScript, Tailwind 4 and `@moritzbrantner/ui`, with Bun for installs, scripts and unit tests and Playwright for browser tests. `web/lib/catalog.ts` lists every experiment with its topic, title and page address. The ids are also the anchors of the former single page, so keep them stable. Meshes are drawn by `@moritzbrantner/three-d-renderer` from 3D Lab; do not draw them by hand.

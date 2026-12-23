@@ -32,7 +32,9 @@ bun run dev
 bun run --filter streaming-lab-web test:browser
 ```
 
-`bun run check` is the root local and CI validation contract. It delegates to the web workspace and runs formatting, linting, tests, TypeScript checking, deterministic asset verification, model-boundary validation, and the static production build. Mesh region assets can be deliberately regenerated from the verified detail checkpoint with `bun run --filter streaming-lab-web generate:region-assets`; normal checks never mutate them. The browser tests use the main control of every experiment on desktop and phone.
+`bun run check` is the root local and CI validation contract. It delegates to the web workspace and runs formatting, linting, tests, TypeScript checking, deterministic asset verification, model-boundary validation, and the static production build. Mesh region assets can be deliberately regenerated from the verified detail checkpoint with `bun run --filter streaming-lab-web generate:region-assets`; normal checks never mutate them. The browser tests use the main control of every experiment on desktop and phone, and follow journeys planned from a state machine of the site.
+
+The costs page charts deterministic counts from `.performance/results.json`: bytes per mesh format and repeated or wasted work on long walks. `bun run check` reproduces them exactly, and CI also writes them as [Performance Evidence](https://github.com/moritzbrantner/performance-evidence).
 
 ## Deployment
 
