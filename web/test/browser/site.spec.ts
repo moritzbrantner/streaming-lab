@@ -178,3 +178,22 @@ test("the page links to the other labs", async ({ page }) => {
     page.getByRole("dialog", { name: "Labs" }).getByRole("link", { name: /3D Lab/ }),
   ).toHaveAttribute("href", "https://moritzbrantner.github.io/3d-lab/");
 });
+
+test("a benchmark chart reads out the numbers of the table", async ({ page }) => {
+  await open(page, "./benchmarks/");
+  const surface = page.getByRole("region", { name: "Bytes sent" });
+  const legend = surface.locator("figcaption");
+
+  for (const line of await surface.locator("polyline").all()) {
+    await expect(line).not.toHaveCSS("stroke", "none");
+  }
+  await surface.getByRole("slider").press("Home");
+  await expect(legend).toContainText("Triangles 128");
+  await surface.getByRole("slider").press("End");
+  await expect(legend).toContainText("Triangles 4,608");
+  const largest = page.getByRole("row").filter({ has: page.locator('td:text-is("4,608")') });
+  await expect(largest).toHaveCount(4);
+  for (const bytes of await largest.locator("td:last-child").allInnerTexts()) {
+    await expect(legend).toContainText(bytes);
+  }
+});

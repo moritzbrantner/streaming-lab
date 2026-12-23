@@ -14,6 +14,10 @@
     "esModuleInterop": true,
     "allowJs": false,
     "types": ["bun", "node"],
+    "paths": {
+      "@moritzbrantner/charts/plain": ["./node_modules/@moritzbrantner/charts/src/plain.tsx"],
+      "@moritzbrantner/tables/table": ["./node_modules/@moritzbrantner/tables/src/table.tsx"]
+    },
     "plugins": [
       {
         "name": "next"

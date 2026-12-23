@@ -22,7 +22,7 @@ Run `bun run check` as the repository-owned completion gate after narrower affec
 
 Property tests in `web/test/properties/` use a fixed seed. `web/test/journeys/` holds a state machine of the site, from which Playwright journeys are planned. Write its expectations by hand; it must not import from the site.
 
-`web/lib/workloads.ts` defines the deterministic cost workloads and `.performance/results.json` holds their committed counts, which `bun run check` compares exactly. The costs page charts that file. After an intended change, run `bun run --filter streaming-lab-web performance update` and explain the difference in the pull request. Never add a wall-clock time to the results.
+`web/lib/workloads.ts` defines the deterministic cost workloads and `.performance/results.json` holds their committed counts, which `bun run check` compares exactly. The benchmarks page charts that file. After an intended change, run `bun run --filter streaming-lab-web performance update` and explain the difference in the pull request. Never add a wall-clock time to the results.
 
 ## Website
 
