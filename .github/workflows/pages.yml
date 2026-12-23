@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - ".performance/**"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/pages.yml"

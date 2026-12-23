@@ -10,12 +10,13 @@
     "lint": "oxlint app components lib scripts test",
     "format": "oxfmt app components lib scripts test *.ts *.json",
     "format:check": "oxfmt --check app components lib scripts test *.ts *.json",
-    "test": "bun test components lib",
+    "test": "bun test components lib test/unit test/properties",
     "test:browser": "playwright test",
     "generate:region-assets": "bun run scripts/generate-region-assets.ts",
     "check:assets": "bun run scripts/check-object-assets.ts && bun run scripts/check-refinement-assets.ts && bun run scripts/check-region-assets.ts",
     "check:boundaries": "bun run scripts/check-boundaries.ts",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run check:assets && bun run check:boundaries && bun run build"
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run performance check && bun run check:assets && bun run check:boundaries && bun run build",
+    "performance": "bun scripts/performance.ts"
   },
   "dependencies": {
     "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#b2514d41c994eb90dcc5cb8aa98d52b5a2d895f3",
@@ -32,9 +33,11 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
+    "fast-check": "5.0.1",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "tailwindcss": "4.3.5",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "xstate": "5.33.5"
   }
 }
