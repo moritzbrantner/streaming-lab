@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { Costs } from "../../components/costs";
+import { Benchmarks } from "../../components/benchmarks";
 
 const title = "What streaming costs";
 const summary =
@@ -8,9 +8,9 @@ const summary =
 
 export const metadata: Metadata = { title, description: summary };
 
-export default function CostsPage() {
+export default function BenchmarksPage() {
   return (
-    <Costs
+    <Benchmarks
       title={title}
       summary={summary}
       source="https://github.com/moritzbrantner/streaming-lab/blob/main/web/lib/workloads.ts"

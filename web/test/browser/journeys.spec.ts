@@ -87,7 +87,7 @@ for (const [index, journey] of journeys.entries()) {
   });
 }
 
-test("a broken link to the costs shows the first workload", async ({ page }) => {
-  await page.goto("costs/?workload=nope");
+test("a broken link to the benchmarks shows the first workload", async ({ page }) => {
+  await page.goto("benchmarks/?workload=nope");
   await expect(page.locator('main [aria-pressed="true"]')).toHaveText("Mesh formats");
 });

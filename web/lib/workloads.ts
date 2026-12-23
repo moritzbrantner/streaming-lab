@@ -14,7 +14,7 @@ import { type SpatialChunkCoord, simulateSpatialWorldStreaming } from "./spatial
 
 /**
  * Seeded workloads that count exact work. `scripts/performance.ts` compares them with
- * `.performance/results.json`, and the costs page charts that file and can run them again.
+ * `.performance/results.json`, and the benchmarks page charts that file and can run them again.
  * They use whole numbers only, so every browser counts the same.
  */
 export type Unit = "bytes" | "ms" | "chunks" | "moves" | "triangles";

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import contract from "../../../.performance/contract.json";
-import { committedRows, countDifferences, findWorkload, spreadLabels } from "../../lib/costs";
+import { committedRows, countDifferences, findWorkload } from "../../lib/benchmarks";
 import { runWorkload, workloads } from "../../lib/workloads";
 
 test("the contract names every workload, variant, size and count", () => {
@@ -42,8 +42,4 @@ test("every row has every count of its workload", () => {
       );
     }
   }
-});
-
-test("labels keep their order and their distance", () => {
-  expect(spreadLabels([50, 10, 12], 15)).toEqual([50, 10, 25]);
 });
