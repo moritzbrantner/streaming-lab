@@ -9,8 +9,8 @@
       "name": "streaming-lab-web",
       "version": "0.1.0",
       "dependencies": {
-        "@moritzbrantner/charts": "github:moritzbrantner/charts#e229d281b3ec4cd978a8d112a0ab9fcc32f7e767",
-        "@moritzbrantner/tables": "github:moritzbrantner/tables#bb29debde2f6d5d4757b5eba76e732c4eeedd48d",
+        "@moritzbrantner/charts": "github:moritzbrantner/charts#ff78b5ee05d620ebd920a07ec2ac81d90b1f2c80",
+        "@moritzbrantner/tables": "github:moritzbrantner/tables#5d008a589514f4a0e5869ed8c8aa93edcc9f9aa4",
         "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#b2514d41c994eb90dcc5cb8aa98d52b5a2d895f3",
         "@moritzbrantner/ui": "github:moritzbrantner/ui#11c802dad5c0991e3e0e123fabd64b2b58ecdc00",
         "next": "16.5.3",
@@ -135,9 +135,9 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@moritzbrantner/charts": ["@moritzbrantner/charts@github:moritzbrantner/charts#e229d28", { "dependencies": { "@chenglou/pretext": "0.0.9" }, "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0", "recharts": "^3.0.0" }, "optionalPeers": ["recharts"], "hasInstallScript": true }, "moritzbrantner-charts-e229d28", "sha512-otaiPcmQmFdoKo4FwjzmyMFLjoxuDf7YbBF8qhh8VyNZ8RYe8OS6vkv0UC8T6FxmaZMr/8LHO19pNOFnligAbQ=="],
+    "@moritzbrantner/charts": ["@moritzbrantner/charts@github:moritzbrantner/charts#ff78b5e", { "dependencies": { "@chenglou/pretext": "0.0.9" }, "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0", "recharts": "^3.0.0" }, "optionalPeers": ["recharts"], "hasInstallScript": true }, "moritzbrantner-charts-ff78b5e", "sha512-UQpIL0c8YJI4UNdwjXNRr/YOjgB8RS6ZvvG7Pm5uL+avSxd3QO/sU8gtsg/2TA7bxe80Q4R0vjvFD++SutXQZg=="],
 
-    "@moritzbrantner/tables": ["@moritzbrantner/tables@github:moritzbrantner/tables#bb29deb", { "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" } }, "moritzbrantner-tables-bb29deb", "sha512-wr7Gb5esNmP4e6TaKFE7yGxnFVEYXYaAE2RXNj2X3Cl8SkpopogeZ2EnocvfAcXFviT7wid7WwTPS6b4uOlopw=="],
+    "@moritzbrantner/tables": ["@moritzbrantner/tables@github:moritzbrantner/tables#5d008a5", { "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" } }, "moritzbrantner-tables-5d008a5", "sha512-NgodrcvnWVVktGX6PGW3adp3WaXbOz8QyAMQWzp8YbjY1xJHIDl+gmrtlgxDt08l6qk0m8cjPi4spufFECzfaw=="],
 
     "@moritzbrantner/three-d-renderer": ["@moritzbrantner/three-d-renderer@github:moritzbrantner/3d-lab#b2514d4", { "dependencies": { "three": "0.187.0" } }, "moritzbrantner-3d-lab-b2514d4", "sha512-eoKBY6hhciYyuaUn37StHrMA4uizuYJCRy5VdQlr5yVKZARTyAbhXIKahPi1+CUXbpfCF6964b0J28eOMe5YuQ=="],
 
