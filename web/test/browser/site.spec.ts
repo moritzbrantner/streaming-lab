@@ -80,6 +80,88 @@ test("the watermark policy decides between waiting and dropping", async ({ page 
   await expect(reading(page, "Held back at producer")).toHaveText("0.0");
 });
 
+test("a refused number says which range is allowed", async ({ page }) => {
+  await open(page, "./");
+  await edit(page, "Chunk size", "12");
+  await expect(page.getByText("Enter a number from 1,024 to 131,072. Kept 16,384.")).toBeVisible();
+  await edit(page, "Chunk size", "1024");
+  await expect(page.getByText(/^Enter a number/)).toHaveCount(0);
+  await expect(page.locator("[data-finding]")).toContainText("3.0% of all bytes are framing");
+});
+
+test("a reset brings back the first settings and keeps the focus", async ({ page }) => {
+  await open(page, "./");
+  await edit(page, "Chunk size", "4096");
+  await page.getByRole("button", { name: "Reset settings" }).press("Enter");
+  await expect(page.getByRole("spinbutton", { name: "Chunk size" })).toHaveValue("16384");
+  await expect(page.getByRole("button", { name: "Reset settings" })).toBeFocused();
+});
+
+test("the watermark events lead to their moment", async ({ page }) => {
+  await open(page, "watermarks/");
+  const events = page.getByRole("region", { name: "Events" });
+  await events
+    .getByRole("button", { name: /the sender pauses/ })
+    .first()
+    .click();
+  await expect(page.getByRole("slider", { name: "Time shown" })).toHaveAttribute(
+    "aria-valuetext",
+    "0.7 s",
+  );
+  await expect(page.getByText("paused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "One step back" }).click();
+  await expect(page.getByText("paused", { exact: true })).toHaveCount(0);
+});
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`the buffer plays from empty to the end, motion ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await open(page, "backpressure/");
+    await page.getByRole("button", { name: "Replay" }).click();
+    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect(page.getByText("held back", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Replay" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("held back", { exact: true })).toBeVisible();
+  });
+}
+
+test("an earlier level can be compared with the best one", async ({ page }) => {
+  await open(page, "verified-objects-3d/");
+  await page.getByRole("button", { name: "Show level 0" }).click();
+  await expect(page.getByText("Level 0, proxy, 4 triangles")).toBeVisible();
+  await page.getByRole("button", { name: "Show level 2" }).click();
+  await expect(page.getByText("Level 2, detail, 20 triangles")).toBeVisible();
+});
+
+test("without WebGL only the view says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await open(page, "objects-3d/");
+  await expect(page.getByText(/^This view needs WebGL 2/)).toBeVisible();
+  await expect(reading(page, "First usable mesh")).toHaveText("153 ms");
+});
+
+test("missing files are explained and can be loaded again", async ({ page }) => {
+  let broken = true;
+  await page.route("**/object-regions/manifest.json", (route) =>
+    broken ? route.fulfill({ body: "{}" }) : route.continue(),
+  );
+  await open(page, "mesh-regions-3d/");
+  await expect(page.getByText(/^The files of this experiment could not be used/)).toBeVisible();
+  broken = false;
+  await page.getByRole("button", { name: "Load again" }).click();
+  await expect(page.getByText("128 of 128 triangles verified")).toBeVisible();
+});
+
+test("the links below a page lead to its neighbours", async ({ page }) => {
+  await open(page, "./");
+  const steps = page.getByRole("navigation", { name: "Previous and next page" });
+  await steps.getByRole("link", { name: "Next: Backpressure" }).click();
+  await expect(page).toHaveTitle("Buffers and backpressure · Streaming Lab");
+  await expect(steps.getByRole("link", { name: "Previous: Chunk size" })).toBeVisible();
+});
+
 test("a retry recovers lost packets", async ({ page }) => {
   await open(page, "network/");
   await expect(page.locator('[data-status="retried"]')).not.toHaveCount(0);

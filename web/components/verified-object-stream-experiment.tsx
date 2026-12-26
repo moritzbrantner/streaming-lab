@@ -11,9 +11,9 @@ import {
   parseObjectAssetManifest,
 } from "../lib/object-asset";
 import { fetchText, fetchVerifiedText } from "../lib/verified-fetch";
-import { Experiment, assetUrl } from "./experiment";
+import { Experiment, Key, assetUrl } from "./experiment";
 import { MeshView } from "./mesh-view";
-import { PackageList, type PackageStatus } from "./package-list";
+import { LevelPicker, PackageList, type PackageStatus } from "./package-list";
 
 type PackageState = {
   entry: ObjectAssetManifestEntry;
@@ -24,10 +24,12 @@ type PackageState = {
 export function VerifiedObjectStreamExperiment() {
   const [run, setRun] = useState(0);
   const [packages, setPackages] = useState<PackageState[]>([]);
-  const [active, setActive] = useState<{
-    entry: ObjectAssetManifestEntry;
-    geometry: MeshGeometry;
-  } | null>(null);
+  const [arrived, setArrived] = useState<
+    { entry: ObjectAssetManifestEntry; geometry: MeshGeometry }[]
+  >([]);
+  /** A level the visitor went back to. Otherwise the best one is shown. */
+  const [chosen, setChosen] = useState<number | null>(null);
+  const active = arrived.find(({ entry }) => entry.level === chosen) ?? arrived.at(-1) ?? null;
   const [streamError, setStreamError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,7 +44,8 @@ export function VerifiedObjectStreamExperiment() {
 
     const load = async () => {
       setPackages([]);
-      setActive(null);
+      setArrived([]);
+      setChosen(null);
       setStreamError(null);
       const manifest = parseObjectAssetManifest(
         await fetchText(assetUrl("object-streaming/manifest.json"), signal),
@@ -69,7 +72,7 @@ export function VerifiedObjectStreamExperiment() {
             "verified",
             `${summary.vertices} vertices, ${summary.triangles} triangles`,
           );
-          setActive({ entry, geometry });
+          setArrived((current) => [...current, { entry, geometry }]);
         } catch (error) {
           if (signal.aborted) return;
           update(entry.level, "rejected", error instanceof Error ? error.message : String(error));
@@ -88,9 +91,26 @@ export function VerifiedObjectStreamExperiment() {
     [active],
   );
 
+  const totalBytes = packages.reduce((sum, { entry }) => sum + entry.byteLength, 0);
+  const rejected = packages.filter(({ status }) => status === "rejected").length;
+
   return (
     <Experiment
       id="verified-objects-3d"
+      resettable={false}
+      finding={
+        arrived.length > 0 ? (
+          <>
+            A rough mesh is there after{" "}
+            <Key>{arrived[0].entry.byteLength.toLocaleString("en")} B</Key> of the{" "}
+            {totalBytes.toLocaleString("en")} B in all files. Each later file replaces it with a
+            finer one.
+            {rejected > 0
+              ? ` ${rejected} ${rejected === 1 ? "file" : "files"} failed a check and will not be drawn.`
+              : ""}
+          </>
+        ) : null
+      }
       controls={
         <>
           <ol className="grid list-decimal gap-1 pl-5 text-sm">
@@ -104,8 +124,13 @@ export function VerifiedObjectStreamExperiment() {
           </Button>
         </>
       }
-      note="Each level is an independent glTF 2.0 file, bound to the manifest by its hash. If a check fails, the last complete level stays visible."
+      note="glTF is a common file format for 3D models. Each level is an independent file. The manifest, a small list of all files, holds the expected SHA-256 of each one: a fingerprint that changes when any byte changes. If a check fails, the last complete level stays visible."
     >
+      <LevelPicker
+        levels={arrived.map(({ entry }) => entry.level)}
+        shown={active?.entry.level ?? 0}
+        onShow={setChosen}
+      />
       <div className="grid gap-5 md:grid-cols-2">
         <MeshView
           label={active ? `Verified mesh at level ${active.entry.level}` : "No verified mesh yet"}

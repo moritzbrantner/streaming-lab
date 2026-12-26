@@ -6,7 +6,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@moritzbrantner/ui/components/stable/input-group";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 
 export type NumericBounds = { min: number; max: number; integer?: boolean };
 
@@ -35,6 +35,8 @@ export function resolveNumericDraft(
   return { status: "commit", value: parsed };
 }
 
+const number = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+
 export function NumericControl({
   label,
   value,
@@ -42,7 +44,9 @@ export function NumericControl({
   max,
   step = 1,
   unit,
+  hint,
   slider = false,
+  doubling = false,
   disabled = false,
   integer = false,
   onCommit,
@@ -53,7 +57,11 @@ export function NumericControl({
   max: number;
   step?: number;
   unit: string;
+  /** What the value means, below the field. */
+  hint?: ReactNode;
   slider?: boolean;
+  /** The slider doubles the value over equal distances, with four stops for each doubling. */
+  doubling?: boolean;
   disabled?: boolean;
   /** For counts: a fraction reverts instead of reaching the model. */
   integer?: boolean;
@@ -62,11 +70,14 @@ export function NumericControl({
   // `null` means "not editing": the input shows the authoritative value, so external changes
   // (the slider, dependent bounds, resets) are reflected immediately.
   const [draft, setDraft] = useState<string | null>(null);
-  const unitId = useId();
+  const [refused, setRefused] = useState(false);
+  const id = useId();
+  const range = `${number.format(min)} to ${number.format(max)}`;
 
   const commitDraft = (text: string) => {
     const resolution = resolveNumericDraft(text, { min, max, integer }, value);
     setDraft(null);
+    setRefused(resolution.status === "revert" && resolution.reason !== "empty");
     if (resolution.status === "commit" && resolution.value !== value) {
       onCommit(resolution.value);
     }
@@ -83,8 +94,8 @@ export function NumericControl({
   };
 
   return (
-    <label className="grid gap-1">
-      <span className="flex items-center justify-between gap-3">
+    <div className="grid gap-1">
+      <label className="flex items-center justify-between gap-3">
         <span className="text-sm">{label}</span>
         <InputGroup className="w-36 shrink-0">
           <InputGroupInput
@@ -96,8 +107,11 @@ export function NumericControl({
             step="any"
             disabled={disabled}
             value={draft ?? String(value)}
-            aria-describedby={unitId}
-            onChange={(event) => setDraft(event.currentTarget.value)}
+            aria-describedby={hint ? `${id}-unit ${id}-hint` : `${id}-unit`}
+            onChange={(event) => {
+              setRefused(false);
+              setDraft(event.currentTarget.value);
+            }}
             onBlur={(event) => {
               if (draft !== null) {
                 commitDraft(event.currentTarget.value);
@@ -106,26 +120,50 @@ export function NumericControl({
             onKeyDown={handleKeyDown}
           />
           <InputGroupAddon align="inline-end">
-            <InputGroupText id={unitId}>{unit}</InputGroupText>
+            <InputGroupText id={`${id}-unit`}>{unit}</InputGroupText>
           </InputGroupAddon>
         </InputGroup>
-      </span>
-      {slider ? (
-        <input
-          type="range"
-          className="h-6 w-full accent-primary"
-          aria-label={`${label} (${unit}, coarse adjustment)`}
-          min={min}
-          max={max}
-          step={step}
-          disabled={disabled}
-          value={value}
-          onChange={(event) => {
-            setDraft(null);
-            onCommit(Number(event.currentTarget.value));
-          }}
-        />
+      </label>
+      {refused ? (
+        <p role="alert" className="text-xs text-destructive">
+          {`Enter a ${integer ? "whole number" : "number"} from ${range}. Kept ${number.format(value)}.`}
+        </p>
       ) : null}
-    </label>
+      {hint ? (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+      {slider ? (
+        <div>
+          <input
+            type="range"
+            className="block h-6 w-full accent-primary pointer-coarse:h-10"
+            aria-label={`${label} (${unit}, coarse adjustment)`}
+            aria-valuetext={`${number.format(value)} ${unit}`}
+            min={doubling ? Math.log2(min) : min}
+            max={doubling ? Math.log2(max) : max}
+            step={doubling ? 0.25 : step}
+            disabled={disabled}
+            value={doubling ? Math.log2(value) : value}
+            onChange={(event) => {
+              setDraft(null);
+              setRefused(false);
+              const position = Number(event.currentTarget.value);
+              onCommit(doubling ? Math.round(2 ** position) : position);
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="flex justify-between text-xs text-muted-foreground tabular-nums"
+          >
+            <span>{number.format(min)}</span>
+            <span>{number.format(max)}</span>
+          </div>
+        </div>
+      ) : (
+        <p className="text-right text-xs text-muted-foreground tabular-nums">{range}</p>
+      )}
+    </div>
   );
 }

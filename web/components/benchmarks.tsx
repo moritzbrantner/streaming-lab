@@ -17,6 +17,7 @@ import { Suspense, useState } from "react";
 
 import { committedRows, countDifferences, findWorkload } from "../lib/benchmarks";
 import { type Quantity, type Row, type Workload, runWorkload, workloads } from "../lib/workloads";
+import { Finding, Key } from "./experiment";
 
 const number = new Intl.NumberFormat("en");
 
@@ -63,6 +64,49 @@ function show(workload: Workload) {
   window.history.pushState(null, "", window.location.pathname + query);
 }
 
+/** The result at the largest size, in words. The numbers come from the committed counts. */
+function Conclusion({ workload }: { workload: Workload }) {
+  const size = workload.size.values.at(-1) ?? 0;
+  const at = (variant: string, quantity: string) =>
+    committedRows(workload).find((row) => row.variant === variant && row.size === size)?.counts[
+      quantity
+    ] ?? 0;
+  const text = (variant: string, quantity: string) => number.format(at(variant, quantity));
+  switch (workload.id) {
+    case "mesh": {
+      const saved = 1 - at("one-binary-file", "bytes_sent") / at("plain-json", "bytes_sent");
+      return (
+        <>
+          One binary file is the smallest at {number.format(size)} triangles, with{" "}
+          <Key>{(saved * 100).toFixed(0)}% fewer bytes</Key> than plain JSON. A file for each region
+          costs the most: {text("binary-regions", "bytes_sent")} B, against{" "}
+          {text("one-binary-file", "bytes_sent")} B in one file.
+        </>
+      );
+    }
+    case "walk":
+      return (
+        <>
+          Generating what the player looks at first, and keeping the queue, wastes{" "}
+          <Key>{text("view-retain", "wasted_ms")} ms</Key> of work in {size} moves. Starting over at
+          every move wastes {text("distance-restart", "wasted_ms")} ms and finishes fewer than half
+          as many chunks.
+        </>
+      );
+    default:
+      return (
+        <>
+          Refining step by step completes the near field, the chunks next to the player, in{" "}
+          <Key>
+            {text("dependent-refinements", "near_field_moves")} of {size}
+          </Key>{" "}
+          moves. Full detail at once manages {text("direct", "near_field_moves")} with about the
+          same work, but keeps less in memory.
+        </>
+      );
+  }
+}
+
 function Results({ workload }: { workload: Workload }) {
   const quantities = [workload.useful, ...workload.induced];
   // In some workloads the useful work is the size itself, which needs no chart or second column.
@@ -94,7 +138,10 @@ function Results({ workload }: { workload: Workload }) {
           </Button>
         ))}
       </div>
-      <p className="max-w-3xl">{workload.description}</p>
+      <Finding>
+        <Conclusion workload={workload} />
+      </Finding>
+      <p className="max-w-3xl text-sm text-muted-foreground">{workload.description}</p>
       <div className="grid gap-4 lg:grid-cols-2">
         {(sizeIsUseful ? workload.induced : quantities).map((quantity) => (
           <Surface
@@ -161,6 +208,11 @@ function LiveRun({ workload }: { workload: Workload }) {
             } Measured time ${run.milliseconds.toFixed(0)} ms in ${run.device}.`
           : null}
       </p>
+      {run ? null : (
+        <p className="text-muted-foreground">
+          Repeats the counting in your browser and compares it with the numbers below.
+        </p>
+      )}
     </div>
   );
 }

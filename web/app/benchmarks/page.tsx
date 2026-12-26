@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
 import { Benchmarks } from "../../components/benchmarks";
+import { benchmarksPage } from "../../lib/catalog";
 
 const title = "What streaming costs";
-const summary =
-  "Bytes, repeated requests and wasted work, counted for the same tasks at five sizes.";
+const { summary } = benchmarksPage;
 
 export const metadata: Metadata = { title, description: summary };
 

@@ -1,13 +1,5 @@
 "use client";
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@moritzbrantner/ui/components/stable/table";
 import { useMemo, useState } from "react";
 
 import {
@@ -15,7 +7,8 @@ import {
   chunkLodScenarioRoutes,
   simulateChunkLodPromotion,
 } from "../lib/chunk-lod-promotion";
-import { Bar, Experiment, SelectControl } from "./experiment";
+import { CompareTable } from "./compare-table";
+import { Bar, Experiment, Key, SelectControl } from "./experiment";
 import { NumericControl } from "./numeric-control";
 import { formatAverage } from "./spatial-world-streaming-experiment";
 
@@ -57,12 +50,37 @@ export function ChunkLodPromotionExperiment() {
       })),
     [scenarioId, movementIntervalMs],
   );
+  const [direct, refined] = comparisons.map(({ result }) => result);
+  const steps = direct.steps.length;
+  // The averages leave out missed moves, so they compare fairly only when there are none.
+  const missedAny = direct.missedNearFieldWindows + refined.missedNearFieldWindows > 0;
   const maxWork = Math.max(...comparisons.map(({ result }) => result.generatedWorkMs), 1);
   const maxMemory = Math.max(...comparisons.map(({ result }) => result.peakRetainedBytes), 1);
 
   return (
     <Experiment
       id="chunk-lod-promotion"
+      finding={
+        missedAny ? (
+          <>
+            Refining step by step completes the near field, the chunks next to the player, in time
+            for{" "}
+            <Key>
+              {steps - refined.missedNearFieldWindows} of {steps}
+            </Key>{" "}
+            moves. Target detail at once manages {steps - direct.missedNearFieldWindows}.
+          </>
+        ) : (
+          <>
+            Refining step by step shows something new after{" "}
+            <Key>{formatAverage(refined.averageFirstRenderableMs, 0)}</Key>, target detail at once
+            after {formatAverage(direct.averageFirstRenderableMs, 0)}. The near field, the chunks
+            next to the player, is complete after{" "}
+            {formatAverage(refined.averageNearFieldCompleteMs, 0)} and{" "}
+            {formatAverage(direct.averageNearFieldCompleteMs, 0)}.
+          </>
+        )
+      }
       controls={
         <>
           <SelectControl
@@ -78,53 +96,46 @@ export function ChunkLodPromotionExperiment() {
             max={500}
             step={5}
             unit="ms"
+            hint={
+              scenarioId === "stationary"
+                ? "Not used while the player stands still."
+                : "How long the player takes to cross one chunk. Less time means a faster player."
+            }
             disabled={scenarioId === "stationary"}
             onCommit={setMovementIntervalMs}
             slider
           />
         </>
       }
-      note="Times are modeled generation work, not a benchmark. Refining 8 to 16 to 32 costs the same as going to 32 directly when nothing is abandoned. Separate copies regenerate each level and keep more data in memory."
+      note="“Missed” counts the moves that ended before the chunks were ready. The averages leave them out. Times are modeled generation work, not a benchmark. Refining 8 to 16 to 32 costs the same as going to 32 directly when nothing is abandoned. Separate copies regenerate each level and keep more data in memory."
     >
-      <Table className="tabular-nums">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Strategy</TableHead>
-            <TableHead>First visible</TableHead>
-            <TableHead>Near field ready</TableHead>
-            <TableHead className="w-1/5">Generated work</TableHead>
-            <TableHead>Abandoned work</TableHead>
-            <TableHead className="w-1/5">Peak memory</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {comparisons.map(({ strategy, label, result }) => (
-            <TableRow key={strategy}>
-              <TableHead scope="row">{label}</TableHead>
-              <TableCell>
-                {formatAverage(
-                  result.averageFirstRenderableMs,
-                  result.missedFirstRenderableWindows,
-                )}
-              </TableCell>
-              <TableCell>
-                {formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows)}
-              </TableCell>
-              <TableCell>
-                {result.generatedWorkMs.toFixed(0)} ms
-                <Bar value={result.generatedWorkMs} max={maxWork} />
-              </TableCell>
-              <TableCell>
-                {(result.discardedWorkMs + result.cancelledQueuedWorkMs).toFixed(0)} ms
-              </TableCell>
-              <TableCell>
-                {formatBytes(result.peakRetainedBytes)} in {result.peakRetainedEntries} entries
-                <Bar value={result.peakRetainedBytes} max={maxMemory} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <CompareTable
+        headers={[
+          "Strategy",
+          "First visible",
+          "Near field ready",
+          "Generated work",
+          "Abandoned work",
+          "Peak memory",
+        ]}
+        rows={comparisons.map(({ strategy, label, result }) => ({
+          id: strategy,
+          name: label,
+          cells: [
+            formatAverage(result.averageFirstRenderableMs, result.missedFirstRenderableWindows),
+            formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows),
+            <>
+              {result.generatedWorkMs.toFixed(0)} ms
+              <Bar value={result.generatedWorkMs} max={maxWork} />
+            </>,
+            `${(result.discardedWorkMs + result.cancelledQueuedWorkMs).toFixed(0)} ms`,
+            <>
+              {formatBytes(result.peakRetainedBytes)} in {result.peakRetainedEntries} entries
+              <Bar value={result.peakRetainedBytes} max={maxMemory} />
+            </>,
+          ],
+        }))}
+      />
     </Experiment>
   );
 }

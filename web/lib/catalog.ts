@@ -7,19 +7,22 @@ export const topics = [
         id: "chunking",
         label: "Chunk size",
         title: "Chunk size",
-        summary: "Small chunks arrive sooner. Each one also carries its own framing.",
+        summary:
+          "Small chunks arrive sooner. Each one also carries framing: extra bytes such as its length and number.",
       },
       {
         id: "backpressure",
         label: "Backpressure",
         title: "Buffers and backpressure",
-        summary: "A buffer absorbs a short mismatch. A lasting one has to slow the producer down.",
+        summary:
+          "A buffer holds chunks until the receiver can use them. When it is full, the sender has to wait. That is backpressure.",
       },
       {
         id: "watermarks",
         label: "Watermarks",
         title: "Watermarks",
-        summary: "React before the queue is full, by pausing the producer or by discarding work.",
+        summary:
+          "Two marks on a queue react before it is full. At the high watermark the sender pauses, at the low one it goes on. Or the queue discards chunks.",
       },
     ],
   },
@@ -30,14 +33,15 @@ export const topics = [
         id: "network",
         label: "Loss and retry",
         title: "Loss, jitter and retry",
-        summary: "A retry recovers lost data, but the packet arrives later.",
+        summary:
+          "Networks lose packets and deliver others late. A retry recovers lost data, but the packet arrives later.",
       },
       {
         id: "media",
         label: "Adaptive bitrate",
         title: "Adaptive bitrate",
         summary:
-          "The player picks a video quality for each segment that fits the current throughput.",
+          "A video is sent in short segments. For each one the player picks a quality that fits the current throughput.",
       },
     ],
   },
@@ -122,3 +126,15 @@ export function findExperiment(id: string): ExperimentInfo | undefined {
 export function experimentPath(id: ExperimentId): string {
   return id === homeExperiment.id ? "/" : `/${id}/`;
 }
+
+export const benchmarksPage = {
+  label: "Benchmarks",
+  path: "/benchmarks/",
+  summary: "Bytes, repeated requests and wasted work, counted for the same tasks at five sizes.",
+};
+
+/** Every page in reading order. */
+export const pages: readonly { label: string; path: string }[] = [
+  ...experiments.map(({ id, label }) => ({ label, path: experimentPath(id) })),
+  benchmarksPage,
+];

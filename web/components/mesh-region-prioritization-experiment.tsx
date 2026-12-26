@@ -26,10 +26,11 @@ import {
 } from "../lib/mesh-region-prioritization";
 import type { MeshGeometry } from "../lib/object-asset";
 import { fetchText, fetchVerifiedBytes, sha256Hex, textSha256 } from "../lib/verified-fetch";
-import { Experiment, Readings, SelectControl, assetUrl } from "./experiment";
+import { CompareTable } from "./compare-table";
+import { Experiment, Key, Readings, SelectControl, assetUrl } from "./experiment";
 import { MeshView } from "./mesh-view";
 import { NumericControl } from "./numeric-control";
-import { type PackageStatus, StatusBadge } from "./package-list";
+import { LoadError, type PackageStatus, StatusBadge } from "./package-list";
 
 type CameraId = "front" | "right" | "back" | "left" | "top" | "bottom";
 type PackageState = {
@@ -75,7 +76,9 @@ export function MeshRegionPrioritizationExperiment() {
   const [budgetMs, setBudgetMs] = useState(100);
 
   useEffect(() => {
+    if (manifest !== null) return;
     const controller = new AbortController();
+    setAssetError(null);
     fetchText(assetUrl("object-regions/manifest.json"), controller.signal)
       .then((text) => setManifest(parseMeshRegionManifest(text)))
       .catch((error: unknown) => {
@@ -84,7 +87,7 @@ export function MeshRegionPrioritizationExperiment() {
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [manifest, run]);
 
   const cameraPosition = cameraPositions[camera];
   const partition = useMemo(
@@ -202,6 +205,17 @@ export function MeshRegionPrioritizationExperiment() {
   return (
     <Experiment
       id="mesh-regions-3d"
+      finding={
+        comparison ? (
+          <>
+            With the visible side first, something appears after{" "}
+            <Key>{formatTime(comparison.viewPriority.firstVisibleMs)}</Key>. In file order it takes{" "}
+            {formatTime(comparison.sourceOrder.firstVisibleMs)}. The whole mesh needs{" "}
+            {formatTime(comparison.viewPriority.completeMs)} with the visible side first and{" "}
+            {formatTime(comparison.sourceOrder.completeMs)} in file order.
+          </>
+        ) : null
+      }
       controls={
         <>
           <SelectControl
@@ -218,6 +232,7 @@ export function MeshRegionPrioritizationExperiment() {
             step={0.1}
             unit="Mbps"
             onCommit={setBandwidthMbps}
+            slider
           />
           <NumericControl
             label="Latency per region"
@@ -225,7 +240,9 @@ export function MeshRegionPrioritizationExperiment() {
             min={0}
             max={500}
             unit="ms"
+            hint="Travel time added to each of the six files."
             onCommit={setLatencyMs}
+            slider
           />
           <NumericControl
             label="Time budget"
@@ -233,11 +250,12 @@ export function MeshRegionPrioritizationExperiment() {
             min={0}
             max={5000}
             unit="ms"
+            hint="The table counts the visible triangles that arrive within this time."
             onCommit={setBudgetMs}
           />
           <Button
             variant="outline"
-            disabled={manifest === null}
+            disabled={manifest === null && assetError === null}
             onClick={() => setRun((value) => value + 1)}
           >
             Load again
@@ -246,11 +264,7 @@ export function MeshRegionPrioritizationExperiment() {
       }
       note="Arrival times come from a deterministic network model that uses the real file sizes. Loading, checking and decoding the files is real work in this browser. No region depends on another, so one rejected file does not stop the rest."
     >
-      {assetError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {assetError}
-        </p>
-      ) : null}
+      {assetError ? <LoadError cause={assetError} retry="Choose “Load again” to retry." /> : null}
       {comparison && manifest && partition ? (
         <>
           <div className="grid gap-5 md:grid-cols-2">
@@ -293,51 +307,43 @@ export function MeshRegionPrioritizationExperiment() {
               </TableBody>
             </Table>
           </div>
-          <Table className="tabular-nums">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Region</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Faces camera</TableHead>
-                <TableHead>File order</TableHead>
-                <TableHead>View first</TableHead>
-                <TableHead>File</TableHead>
-                <TableHead>Raw geometry</TableHead>
-                <TableHead>Decode here</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {comparison.viewPriority.deliveries.map((item) => {
-                const source = comparison.sourceOrder.deliveries.find(({ id }) => id === item.id);
-                const state = states[item.id];
-                return (
-                  <TableRow key={item.id} data-region={item.id}>
-                    <TableHead scope="row">{item.id}</TableHead>
-                    <TableCell>
-                      <StatusBadge status={state?.status ?? "queued"} />
-                      {state?.message ? (
-                        <span role="alert" className="block text-xs text-destructive">
-                          {state.message}
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>{item.viewFacing ? "yes" : "no"}</TableCell>
-                    <TableCell>
-                      {source?.order}. {formatTime(source?.completedAtMs ?? null)}
-                    </TableCell>
-                    <TableCell>
-                      {item.order}. {formatTime(item.completedAtMs)}
-                    </TableCell>
-                    <TableCell>{formatBytes(item.packageBytes)}</TableCell>
-                    <TableCell>{formatBytes(item.geometryBytes)}</TableCell>
-                    <TableCell>
-                      {state?.decodeMs === undefined ? "" : `${state.decodeMs.toFixed(3)} ms`}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+          <CompareTable
+            headers={[
+              "Region",
+              "State",
+              "Faces camera",
+              "File order",
+              "View first",
+              "File",
+              "Raw geometry",
+              "Decode here",
+            ]}
+            rows={comparison.viewPriority.deliveries.map((item) => {
+              const source = comparison.sourceOrder.deliveries.find(({ id }) => id === item.id);
+              const state = states[item.id];
+              return {
+                id: item.id,
+                region: item.id,
+                name: item.id,
+                cells: [
+                  <>
+                    <StatusBadge status={state?.status ?? "queued"} />
+                    {state?.message ? (
+                      <span role="alert" className="block text-xs text-destructive">
+                        {state.message}
+                      </span>
+                    ) : null}
+                  </>,
+                  item.viewFacing ? "yes" : "no",
+                  `${source?.order}. ${formatTime(source?.completedAtMs ?? null)}`,
+                  `${item.order}. ${formatTime(item.completedAtMs)}`,
+                  formatBytes(item.packageBytes),
+                  formatBytes(item.geometryBytes),
+                  state?.decodeMs === undefined ? "none yet" : `${state.decodeMs.toFixed(3)} ms`,
+                ],
+              };
+            })}
+          />
           <Readings
             items={[
               [

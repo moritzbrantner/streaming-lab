@@ -1,14 +1,5 @@
 "use client";
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@moritzbrantner/ui/components/stable/table";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -20,7 +11,9 @@ import {
 } from "../lib/mesh-refinement";
 import { type MeshGeometry, decodeEmbeddedGltf } from "../lib/object-asset";
 import { fetchText, fetchVerifiedText, geometrySha256 } from "../lib/verified-fetch";
-import { Experiment, assetUrl } from "./experiment";
+import { CompareTable } from "./compare-table";
+import { Experiment, Key, assetUrl } from "./experiment";
+import { LoadError } from "./package-list";
 
 type CompressionRow = {
   level: number;
@@ -170,8 +163,10 @@ export function MeshCompressionExperiment() {
         (total, row) => ({
           plainBytes: total.plainBytes + row.plainBytes,
           compressedBytes: total.compressedBytes + row.compressedBytes,
+          plainDecodeMicros: total.plainDecodeMicros + row.plainDecodeMicros,
+          compressedDecodeMicros: total.compressedDecodeMicros + row.compressedDecodeMicros,
         }),
-        { plainBytes: 0, compressedBytes: 0 },
+        { plainBytes: 0, compressedBytes: 0, plainDecodeMicros: 0, compressedDecodeMicros: 0 },
       ),
     [rows],
   );
@@ -183,52 +178,57 @@ export function MeshCompressionExperiment() {
   return (
     <Experiment
       id="mesh-compression-3d"
-      note="Positions are stored as XOR varints of their float32 bits, triangle indices as signed delta varints. Decode times are averages of 250 runs in this browser, after a warmup. Both packages must rebuild byte-identical geometry before a row appears."
+      finding={
+        rows.length > 0 ? (
+          <>
+            Compression saves <Key>{totalSaving.toFixed(1)}%</Key> of the bytes and rebuilds exactly
+            the same geometry. In your browser both packages together take{" "}
+            {totals.compressedDecodeMicros.toFixed(1)} µs to decode, against{" "}
+            {totals.plainDecodeMicros.toFixed(1)} µs without compression.
+          </>
+        ) : null
+      }
+      note="Neighbouring values in a mesh are similar, so the compressed package stores only the difference to the value before, in as few bytes as it needs. The base checkpoint is the same for both and not counted. Decode times are averages of 250 runs in this browser, after a warmup. Both packages must rebuild byte-identical geometry before a row appears."
     >
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <LoadError cause={error} retry="Reload the page to retry." />
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Decoding and comparing the packages</p>
       ) : (
-        <Table className="tabular-nums">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Package</TableHead>
-              <TableHead>Plain</TableHead>
-              <TableHead>Compressed</TableHead>
-              <TableHead>Saved</TableHead>
-              <TableHead>Plain decode</TableHead>
-              <TableHead>Compressed decode</TableHead>
-              <TableHead>Geometry</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.level}>
-                <TableHead scope="row">To level {row.level}</TableHead>
-                <TableCell>{row.plainBytes} B</TableCell>
-                <TableCell>{row.compressedBytes} B</TableCell>
-                <TableCell>
-                  {(((row.plainBytes - row.compressedBytes) / row.plainBytes) * 100).toFixed(1)}%
-                </TableCell>
-                <TableCell>{row.plainDecodeMicros.toFixed(1)} µs</TableCell>
-                <TableCell>{row.compressedDecodeMicros.toFixed(1)} µs</TableCell>
-                <TableCell>identical</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-          <TableFooter>
-            <TableRow>
-              <TableHead scope="row">Together</TableHead>
-              <TableCell>{totals.plainBytes} B</TableCell>
-              <TableCell>{totals.compressedBytes} B</TableCell>
-              <TableCell>{totalSaving.toFixed(1)}%</TableCell>
-              <TableCell colSpan={3}>The base checkpoint is the same for both.</TableCell>
-            </TableRow>
-          </TableFooter>
-        </Table>
+        <CompareTable
+          headers={[
+            "Package",
+            "Plain",
+            "Compressed",
+            "Saved",
+            "Plain decode",
+            "Compressed decode",
+            "Geometry",
+          ]}
+          rows={rows.map((row) => ({
+            id: String(row.level),
+            name: `To level ${row.level}`,
+            cells: [
+              `${row.plainBytes} B`,
+              `${row.compressedBytes} B`,
+              `${(((row.plainBytes - row.compressedBytes) / row.plainBytes) * 100).toFixed(1)}%`,
+              `${row.plainDecodeMicros.toFixed(1)} µs`,
+              `${row.compressedDecodeMicros.toFixed(1)} µs`,
+              "identical",
+            ],
+          }))}
+          footer={{
+            id: "together",
+            name: "Together",
+            cells: [
+              `${totals.plainBytes} B`,
+              `${totals.compressedBytes} B`,
+              `${totalSaving.toFixed(1)}%`,
+              `${totals.plainDecodeMicros.toFixed(1)} µs`,
+              `${totals.compressedDecodeMicros.toFixed(1)} µs`,
+            ],
+          }}
+        />
       )}
     </Experiment>
   );

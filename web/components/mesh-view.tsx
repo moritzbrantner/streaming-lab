@@ -1,6 +1,7 @@
 "use client";
 
 import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
+import { Button } from "@moritzbrantner/ui/components/stable/button";
 import { useShowcaseTheme } from "@moritzbrantner/ui/shell";
 import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -42,6 +43,7 @@ export function MeshView(props: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [renderer, setRenderer] = useState<ThreeSceneRenderer>();
   const [failure, setFailure] = useState<string>();
+  const turnable = !from && !failure && parts.length > 0;
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [angle, setAngle] = useState({ yaw: 0.72, pitch: 0.42 });
   const [drawn, setDrawn] = useState(0);
@@ -57,12 +59,24 @@ export function MeshView(props: {
     let live = true;
     let created: ThreeSceneRenderer | undefined;
     import("@moritzbrantner/three-d-renderer")
-      .then(({ createThreeSceneRenderer }) => {
-        if (!live) return;
-        created = createThreeSceneRenderer(element, { alpha: true, antialias: true });
-        setRenderer(created);
-      })
-      .catch((cause: unknown) => live && setFailure(String(cause)));
+      .then(
+        ({ createThreeSceneRenderer }) => {
+          if (!live) return;
+          // Asked first, because the renderer reports a missing WebGL only as an internal error.
+          if (!document.createElement("canvas").getContext("webgl2")) {
+            setFailure(
+              "This view needs WebGL 2, which this browser does not offer or has switched off. Everything else on the page works without it.",
+            );
+            return;
+          }
+          created = createThreeSceneRenderer(element, { alpha: true, antialias: true });
+          setRenderer(created);
+        },
+        () => live && setFailure("The 3D view did not load. Reload the page to try again."),
+      )
+      .catch(
+        (cause: unknown) => live && setFailure(`The 3D view could not start. ${String(cause)}`),
+      );
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
     });
@@ -120,6 +134,9 @@ export function MeshView(props: {
     }));
   };
 
+  // The camera goes the other way, so that the mesh turns as the button says.
+  const turn = (by: number) => setAngle(({ yaw, pitch }) => ({ yaw: yaw - by, pitch }));
+
   return (
     <figure className="grid content-start gap-2">
       <div className="relative">
@@ -134,14 +151,28 @@ export function MeshView(props: {
           }
           onPointerMove={from ? undefined : drag}
         />
-        {failure || parts.length === 0 ? (
+        {failure || !renderer || parts.length === 0 ? (
           <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted-foreground">
-            {failure ? `This browser cannot draw the mesh. ${failure}` : props.empty}
+            {failure ?? (parts.length === 0 ? props.empty : "Starting the 3D view")}
           </p>
         ) : null}
       </div>
       {props.children ? (
         <figcaption className="text-sm tabular-nums">{props.children}</figcaption>
+      ) : null}
+      {turnable ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="min-h-10" onClick={() => turn(-0.4)}>
+            Turn left
+          </Button>
+          <Button variant="outline" className="min-h-10" onClick={() => turn(0.4)}>
+            Turn right
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            <span className="pointer-coarse:hidden">Or drag the mesh</span>
+            <span className="hidden pointer-coarse:inline">Or swipe sideways on the mesh</span>
+          </span>
+        </div>
       ) : null}
     </figure>
   );
