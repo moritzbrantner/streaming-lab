@@ -5,7 +5,8 @@ import { OldAnchorRedirect } from "../components/old-anchor-redirect";
 import { homeExperiment } from "../lib/catalog";
 
 export const metadata: Metadata = {
-  title: homeExperiment.title,
+  // Next.js does not apply the layout's title template to the home page.
+  title: { absolute: `${homeExperiment.title} · Streaming Lab` },
   description: homeExperiment.summary,
 };
 
