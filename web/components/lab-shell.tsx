@@ -5,7 +5,33 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { experimentPath, topics } from "../lib/catalog";
+import { benchmarksPage, experimentPath, pages, topics } from "../lib/catalog";
+
+/** Links to the pages before and after this one. */
+function PageSteps({ pathname }: { pathname: string }) {
+  const index = pages.findIndex(({ path }) => path === pathname);
+  if (index < 0) return null;
+  const link = (word: string, page: (typeof pages)[number] | undefined) =>
+    page ? (
+      <Link
+        href={page.path}
+        className="flex min-h-10 flex-wrap items-center gap-x-1.5 text-sm underline-offset-4 hover:underline"
+      >
+        <span className="text-muted-foreground">{word}</span> {page.label}
+      </Link>
+    ) : (
+      <span />
+    );
+  return (
+    <nav
+      aria-label="Previous and next page"
+      className="flex items-center justify-between gap-6 border-t pt-2"
+    >
+      {link("Previous:", pages[index - 1])}
+      {link("Next:", pages[index + 1])}
+    </nav>
+  );
+}
 
 export function LabShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -25,7 +51,11 @@ export function LabShell({ children }: { children: ReactNode }) {
           href: experimentPath(topic.experiments[0].id),
           active: topic === current,
         })),
-        { label: "Benchmarks", href: "/benchmarks/", active: pathname === "/benchmarks/" },
+        {
+          label: benchmarksPage.label,
+          href: benchmarksPage.path,
+          active: pathname === benchmarksPage.path,
+        },
       ]}
       builtWith={[
         {
@@ -70,6 +100,7 @@ export function LabShell({ children }: { children: ReactNode }) {
             </nav>
           ) : null}
           {children}
+          <PageSteps pathname={pathname} />
         </PageContent>
       </PageShell>
     </ShowcaseShell>

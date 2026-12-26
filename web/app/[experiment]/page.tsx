@@ -13,6 +13,7 @@ import { MeshRefinementExperiment } from "../../components/mesh-refinement-exper
 import { MeshRegionPrioritizationExperiment } from "../../components/mesh-region-prioritization-experiment";
 import { ObjectStreamingExperiment } from "../../components/object-streaming-experiment";
 import { QueuePressureExperiment } from "../../components/queue-pressure-experiment";
+import { Resettable } from "../../components/resettable";
 import { SpatialWorkerLanesExperiment } from "../../components/spatial-worker-lanes-experiment";
 import { SpatialWorldStreamingExperiment } from "../../components/spatial-world-streaming-experiment";
 import { VerifiedObjectStreamExperiment } from "../../components/verified-object-stream-experiment";
@@ -52,5 +53,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ExperimentPage({ params }: Props) {
   const Current = components[(await params).experiment as ExperimentId];
-  return <Current />;
+  return (
+    <Resettable>
+      <Current />
+    </Resettable>
+  );
 }
