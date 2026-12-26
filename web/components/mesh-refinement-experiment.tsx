@@ -11,9 +11,9 @@ import {
 } from "../lib/mesh-refinement";
 import { type MeshGeometry, decodeEmbeddedGltf } from "../lib/object-asset";
 import { fetchText, fetchVerifiedText, geometrySha256 } from "../lib/verified-fetch";
-import { Experiment, Readings, SelectControl, assetUrl } from "./experiment";
+import { Experiment, Key, Readings, SelectControl, assetUrl } from "./experiment";
 import { MeshView } from "./mesh-view";
-import { PackageList, type PackageStatus } from "./package-list";
+import { LevelPicker, PackageList, type PackageStatus } from "./package-list";
 
 type PackagingStrategy = "checkpoints" | "refinements";
 type LostLevel = "none" | "1" | "2";
@@ -40,11 +40,13 @@ export function MeshRefinementExperiment() {
   const [run, setRun] = useState(0);
   const [manifest, setManifest] = useState<RefinementManifest | null>(null);
   const [stages, setStages] = useState<StageState[]>([]);
-  const [active, setActive] = useState<{
-    level: number;
-    geometry: MeshGeometry;
-    sha256: string;
-  } | null>(null);
+  const [arrived, setArrived] = useState<
+    { level: number; geometry: MeshGeometry; sha256: string }[]
+  >([]);
+  /** A level the visitor went back to. Otherwise the best one is shown. */
+  const [chosen, setChosen] = useState<number | null>(null);
+  const best = arrived.at(-1);
+  const active = arrived.find(({ level }) => level === chosen) ?? best ?? null;
   const [wireBytes, setWireBytes] = useState(0);
   const [streamError, setStreamError] = useState<string | null>(null);
 
@@ -60,7 +62,8 @@ export function MeshRefinementExperiment() {
 
     const load = async () => {
       setStages([]);
-      setActive(null);
+      setArrived([]);
+      setChosen(null);
       setWireBytes(0);
       setStreamError(null);
 
@@ -93,7 +96,7 @@ export function MeshRefinementExperiment() {
         throw new Error("base checkpoint geometry fingerprint mismatch");
       }
       if (signal.aborted) return;
-      setActive({ level: 0, geometry: currentGeometry, sha256: currentSha256 });
+      setArrived([{ level: 0, geometry: currentGeometry, sha256: currentSha256 }]);
       setWireBytes(totalWireBytes);
       update(
         0,
@@ -129,7 +132,7 @@ export function MeshRefinementExperiment() {
             currentSha256 = fingerprint;
             currentLevel = level;
             update(level, "verified", "Complete mesh, independent of other levels");
-            setActive({ level, geometry, sha256: fingerprint });
+            setArrived((current) => [...current, { level, geometry, sha256: fingerprint }]);
             continue;
           }
 
@@ -161,7 +164,10 @@ export function MeshRefinementExperiment() {
           currentSha256 = candidateSha256;
           currentLevel = level;
           update(level, "verified", `Applied to level ${refinement.fromLevel}`);
-          setActive({ level, geometry: candidate, sha256: candidateSha256 });
+          setArrived((current) => [
+            ...current,
+            { level, geometry: candidate, sha256: candidateSha256 },
+          ]);
         } catch (error) {
           if (signal.aborted) return;
           update(level, "rejected", error instanceof Error ? error.message : String(error));
@@ -186,15 +192,43 @@ export function MeshRefinementExperiment() {
       manifest.refinements.reduce((sum, entry) => sum + entry.byteLength, 0)
     : 0;
 
+  const savedPercent = `${(((checkpointBytes - refinementBytes) / checkpointBytes) * 100).toFixed(1)}%`;
+
   return (
     <Experiment
       id="mesh-refinements-3d"
+      finding={
+        !manifest || !best ? null : lostLevel === "none" ? (
+          <>
+            Refinements send <Key>{savedPercent}</Key> fewer bytes than complete checkpoints and end
+            with the same mesh. Lose a package to see what that saving costs.
+          </>
+        ) : (
+          <>
+            Level {lostLevel} got lost. The best complete mesh is{" "}
+            <Key>
+              level {best.level} of {manifest.checkpoints.length - 1}
+            </Key>
+            .{" "}
+            {lostLevel === "2"
+              ? "No later package could make up for it."
+              : strategy === "refinements"
+                ? "Level 2 arrived, but it only describes changes to level 1."
+                : "Level 2 is a complete mesh, so it does not need level 1."}
+          </>
+        )
+      }
       controls={
         <>
           <SelectControl
             label="Packages"
             value={strategy}
             options={strategyLabels}
+            hint={
+              strategy === "refinements"
+                ? "Each package holds only what changes from the level before."
+                : "Each package holds a complete mesh."
+            }
             onChange={setStrategy}
           />
           <SelectControl
@@ -210,6 +244,11 @@ export function MeshRefinementExperiment() {
       }
       note="Lose level 1 to see the difference. An independent level 2 still restores full detail. The refinement for level 2 arrives too, but its declared base geometry is missing, so the last complete mesh stays."
     >
+      <LevelPicker
+        levels={arrived.map(({ level }) => level)}
+        shown={active?.level ?? 0}
+        onShow={setChosen}
+      />
       <div className="grid gap-5 md:grid-cols-2">
         <MeshView
           label={active ? `Verified mesh at level ${active.level}` : "No verified mesh yet"}
@@ -239,10 +278,7 @@ export function MeshRefinementExperiment() {
             ["Sent in this run", `${wireBytes} B`],
             ["All checkpoints", `${checkpointBytes} B`],
             ["Base and refinements", `${refinementBytes} B`],
-            [
-              "Saved by refinements",
-              `${(((checkpointBytes - refinementBytes) / checkpointBytes) * 100).toFixed(1)}%`,
-            ],
+            ["Saved by refinements", savedPercent],
           ]}
         />
       ) : null}

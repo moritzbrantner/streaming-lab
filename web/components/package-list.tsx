@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@moritzbrantner/ui/components/stable/badge";
+import { Button } from "@moritzbrantner/ui/components/stable/button";
 
 export type PackageStatus =
   | "queued"
@@ -34,6 +35,40 @@ export function StatusBadge({ status }: { status: PackageStatus }) {
   return <Badge variant={variant[status]}>{text[status]}</Badge>;
 }
 
+export function LoadError({ cause, retry }: { cause: string; retry: string }) {
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {`The files of this experiment could not be used (${cause}). ${retry}`}
+    </p>
+  );
+}
+
+/** Goes back to an earlier level of detail that has already arrived. */
+export function LevelPicker(props: {
+  levels: readonly number[];
+  shown: number;
+  onShow(level: number): void;
+}) {
+  if (props.levels.length < 2) return null;
+  return (
+    <div role="group" aria-label="Level shown" className="flex flex-wrap items-center gap-2">
+      <span className="text-sm">Compare levels</span>
+      {props.levels.map((level) => (
+        <Button
+          key={level}
+          variant={level === props.shown ? "default" : "outline"}
+          className="min-h-10 min-w-10"
+          aria-label={`Show level ${level}`}
+          aria-pressed={level === props.shown}
+          onClick={() => props.onShow(level)}
+        >
+          {level}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function PackageList(props: {
   label: string;
   items: readonly {
@@ -47,11 +82,7 @@ export function PackageList(props: {
   empty: string;
 }) {
   if (props.error) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {props.error}
-      </p>
-    );
+    return <LoadError cause={props.error} retry="Choose “Load again” to retry." />;
   }
   if (props.items.length === 0) {
     return <p className="text-sm text-muted-foreground">{props.empty}</p>;
