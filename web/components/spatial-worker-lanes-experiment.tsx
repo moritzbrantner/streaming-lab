@@ -68,7 +68,7 @@ export function SpatialWorkerLanesExperiment() {
         ]}
         rows={comparisons.map(({ workerLanes, result }) => ({
           id: String(workerLanes),
-          name: workerLanes,
+          name: `${workerLanes} ${workerLanes === 1 ? "worker" : "workers"}`,
           cells: [
             formatAverage(result.averageFirstUsefulMs, result.missedFirstUsefulWindows),
             formatAverage(result.averageNearFieldCompleteMs, result.missedNearFieldWindows),

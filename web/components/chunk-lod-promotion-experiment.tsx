@@ -51,7 +51,9 @@ export function ChunkLodPromotionExperiment() {
     [scenarioId, movementIntervalMs],
   );
   const [direct, refined] = comparisons.map(({ result }) => result);
-  const averageOnly = (value: number | null) => formatAverage(value, 0);
+  const steps = direct.steps.length;
+  // The averages leave out missed moves, so they compare fairly only when there are none.
+  const missedAny = direct.missedNearFieldWindows + refined.missedNearFieldWindows > 0;
   const maxWork = Math.max(...comparisons.map(({ result }) => result.generatedWorkMs), 1);
   const maxMemory = Math.max(...comparisons.map(({ result }) => result.peakRetainedBytes), 1);
 
@@ -59,13 +61,25 @@ export function ChunkLodPromotionExperiment() {
     <Experiment
       id="chunk-lod-promotion"
       finding={
-        <>
-          With coarse chunks first, something new is visible after{" "}
-          <Key>{averageOnly(refined.averageFirstRenderableMs)}</Key> on average. At target detail it
-          takes {averageOnly(direct.averageFirstRenderableMs)}. The near field at full detail is
-          ready after {averageOnly(refined.averageNearFieldCompleteMs)} and{" "}
-          {averageOnly(direct.averageNearFieldCompleteMs)}.
-        </>
+        missedAny ? (
+          <>
+            Refining step by step completes the near field, the chunks next to the player, in time
+            for{" "}
+            <Key>
+              {steps - refined.missedNearFieldWindows} of {steps}
+            </Key>{" "}
+            moves. Target detail at once manages {steps - direct.missedNearFieldWindows}.
+          </>
+        ) : (
+          <>
+            Refining step by step shows something new after{" "}
+            <Key>{formatAverage(refined.averageFirstRenderableMs, 0)}</Key>, target detail at once
+            after {formatAverage(direct.averageFirstRenderableMs, 0)}. The near field, the chunks
+            next to the player, is complete after{" "}
+            {formatAverage(refined.averageNearFieldCompleteMs, 0)} and{" "}
+            {formatAverage(direct.averageNearFieldCompleteMs, 0)}.
+          </>
+        )
       }
       controls={
         <>
@@ -93,7 +107,7 @@ export function ChunkLodPromotionExperiment() {
           />
         </>
       }
-      note="Times are modeled generation work, not a benchmark. Refining 8 to 16 to 32 costs the same as going to 32 directly when nothing is abandoned. Separate copies regenerate each level and keep more data in memory."
+      note="“Missed” counts the moves that ended before the chunks were ready. The averages leave them out. Times are modeled generation work, not a benchmark. Refining 8 to 16 to 32 costs the same as going to 32 directly when nothing is abandoned. Separate copies regenerate each level and keep more data in memory."
     >
       <CompareTable
         headers={[
